@@ -37,6 +37,45 @@ docker build -t backtest-b3 .
 docker run --rm -p 8000:8000 -v "$PWD/data:/data" backtest-b3
 ```
 
+### Docker Compose
+
+Para qualquer host com Docker, usando a imagem publicada no GHCR (veja a observação
+sobre imagem privada em [Instalando no CasaOS](#instalando-no-casaos)):
+
+```yaml
+services:
+  backtest-b3:
+    image: ghcr.io/ggaspari/backtest-b3:latest
+    # ou, para construir a partir do código: build: .
+    container_name: backtest-b3
+    restart: unless-stopped
+    ports:
+      - "8086:8000"            # host:container
+    environment:
+      TZ: America/Sao_Paulo
+      PUID: "1000"             # dono dos arquivos de cache no host
+      PGID: "1000"
+      # YAHOO_TIMEOUT: "45"    # segundos por download no Yahoo
+      # YAHOO_PARALELO: "3"    # downloads simultâneos
+    volumes:
+      - ./data:/data           # cache SQLite das cotações
+    mem_limit: 512m
+```
+
+```bash
+docker compose up -d                          # sobe em http://localhost:8086
+docker compose pull && docker compose up -d   # atualiza para a imagem mais nova
+```
+
+| Variável | Padrão | Para que serve |
+|---|---|---|
+| `PORT` | `8000` | porta interna do servidor |
+| `PUID` / `PGID` | `1000` | usuário que roda o servidor e é dono de `/data` |
+| `DATA_DIR` | `/data` | pasta do cache |
+| `YAHOO_TIMEOUT` | `45` | limite de tempo, em segundos, de cada download no Yahoo |
+| `YAHOO_PARALELO` | `3` | máximo de downloads simultâneos |
+| `TZ` | — | fuso horário dos logs |
+
 ## Instalando no CasaOS
 
 A cada push na `main`, o GitHub Actions publica `ghcr.io/ggaspari/backtest-b3:latest` (amd64 e arm64).
