@@ -39,8 +39,7 @@ docker run --rm -p 8000:8000 -v "$PWD/data:/data" backtest-b3
 
 ### Docker Compose
 
-Para qualquer host com Docker, usando a imagem publicada no GHCR (veja a observação
-sobre imagem privada em [Instalando no CasaOS](#instalando-no-casaos)):
+Para qualquer host com Docker, usando a imagem pública do GHCR (não precisa de `docker login`):
 
 ```yaml
 services:
@@ -78,14 +77,14 @@ docker compose pull && docker compose up -d   # atualiza para a imagem mais nova
 
 ## Instalando no CasaOS
 
-A cada push na `main`, o GitHub Actions publica `ghcr.io/ggaspari/backtest-b3:latest` (amd64 e arm64).
+A cada push na `main`, o GitHub Actions publica `ghcr.io/ggaspari/backtest-b3:latest`
+(amd64 e arm64). A imagem é pública, mas o código continua privado.
 
-1. Como o repositório é privado, a imagem também nasce privada. Ou torne o pacote público
-   (GitHub → Packages → backtest-b3 → Package settings → Change visibility), ou faça
-   `docker login ghcr.io` no host do CasaOS com um token que tenha `read:packages`.
-2. No CasaOS: **+** → **Install a customized app** → **Import**, cole
+1. No CasaOS: **+** → **Install a customized app** → **Import**, cole
    [`casaos/docker-compose.yml`](casaos/docker-compose.yml) e confirme.
-3. Acesse `http://<ip-do-casaos>:8086`.
+2. Acesse `http://<ip-do-casaos>:8086`.
+3. Para atualizar, abra as configurações do app e salve sem mudar nada: o container é
+   recriado e baixa a imagem nova (`pull_policy: always`).
 
 O cache fica em `/DATA/AppData/backtest-b3/data`. O container inicia como root só para
 passar essa pasta para `PUID:PGID` (padrão 1000:1000) e então roda o servidor sem privilégios.
