@@ -1,0 +1,71 @@
+name: backtest-b3
+
+services:
+  backtest-b3:
+    image: ghcr.io/ggaspari/backtest-b3:latest
+    container_name: backtest-b3
+    pull_policy: always
+    restart: unless-stopped
+    environment:
+      PORT: "8000"
+      TZ: America/Sao_Paulo
+    ports:
+      - target: 8000
+        published: "8086"
+        protocol: tcp
+    volumes:
+      - type: volume
+        source: backtest-b3-data
+        target: /data
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    x-casaos:
+      envs:
+        - container: TZ
+          description:
+            en_us: Time zone
+            pt_br: Fuso horário
+      ports:
+        - container: "8000"
+          description:
+            en_us: Web UI port
+            pt_br: Porta da interface web
+      volumes:
+        - container: /data
+          description:
+            en_us: Price cache (SQLite)
+            pt_br: Cache de cotações (SQLite)
+
+volumes:
+  backtest-b3-data:
+
+x-casaos:
+  architectures:
+    - amd64
+    - arm64
+  main: backtest-b3
+  store_app_id: backtest-b3
+  category: Finance
+  author: ggaspari
+  developer: ggaspari
+  icon: https://raw.githubusercontent.com/ggaspari/backtest-b3/main/casaos/icon.svg
+  title:
+    en_us: Backtest B3
+    pt_br: Backtest B3
+  tagline:
+    en_us: Backtest Brazilian stock portfolios against Ibovespa, CDI and more
+    pt_br: Backtest de carteiras da B3 comparado com Ibovespa, CDI e outros
+  description:
+    en_us: >-
+      Enter tickers and weights (or amounts in BRL), pick a rebalancing policy and
+      compare the portfolio's cumulative return with Ibovespa, CDI, IPCA, IFIX, IDIV
+      and SMLL, with volatility, Sharpe ratio and max drawdown.
+    pt_br: >-
+      Informe tickers e pesos (ou aportes em R$), escolha o rebalanceamento e compare
+      a rentabilidade acumulada da carteira com Ibovespa, CDI, IPCA, IFIX, IDIV e SMLL,
+      com volatilidade, índice de Sharpe e queda máxima.
+  port_map: "8086"
+  scheme: http
+  index: /

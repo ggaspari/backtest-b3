@@ -1,0 +1,55 @@
+# Backtest B3
+
+Backtest de carteiras de ações e FIIs da B3 com interface web.
+
+- Carteira por **pesos (%)**, com valor inicial opcional, ou por **aporte em R$** por ativo (os pesos são calculados).
+- **Janela automática**: o início é limitado pelo ativo com histórico mais curto, e a tela mostra qual é ele.
+- **Rebalanceamento**: comprar e segurar, mensal, trimestral, semestral ou anual (dá para ver as duas curvas juntas).
+- **Comparativos**: Ibovespa, CDI, IPCA e, de forma aproximada pelos ETFs, IFIX (XFIX11), IDIV (DIVO11) e SMLL (SMAL11).
+- **Métricas**: retorno total, ao ano, volatilidade, Sharpe (sobre o CDI) e queda máxima.
+
+## Fontes e premissas
+
+| Série | Fonte |
+|---|---|
+| Ações, FIIs, ETFs, Ibovespa | Yahoo Finance (`yfinance`), preço ajustado por proventos e desdobramentos |
+| CDI | Banco Central, SGS série 12 |
+| IPCA | Banco Central, SGS série 433 |
+
+- Proventos reinvestidos no próprio ativo (via preço ajustado). O JCP entra pelo valor bruto.
+- Frações de ação permitidas, sem custos de corretagem nem impostos.
+- Um comparativo que começa depois da carteira não encurta o backtest: a linha dele começa
+  na data em que passa a existir, partindo do valor da carteira naquele dia.
+- As séries ficam em cache SQLite (`DATA_DIR`) por 12 horas.
+
+## Rodando localmente
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+cd app && ../.venv/bin/python server.py      # http://localhost:8000
+../.venv/bin/python -m pytest ..             # testes
+```
+
+## Docker
+
+```bash
+docker build -t backtest-b3 .
+docker run --rm -p 8000:8000 -v backtest-b3-data:/data backtest-b3
+```
+
+## Instalando no CasaOS
+
+A cada push na `main`, o GitHub Actions publica `ghcr.io/ggaspari/backtest-b3:latest` (amd64 e arm64).
+
+1. Como o repositório é privado, a imagem também nasce privada. Ou torne o pacote público
+   (GitHub → Packages → backtest-b3 → Package settings → Change visibility), ou faça
+   `docker login ghcr.io` no host do CasaOS com um token que tenha `read:packages`.
+2. No CasaOS: **+** → **Install a customized app** → **Import**, cole
+   [`casaos/docker-compose.yml`](casaos/docker-compose.yml) e confirme.
+3. Acesse `http://<ip-do-casaos>:8086`.
+
+## API
+
+- `GET /api/validar?ticker=PETR4`: o ticker existe? Desde quando tem dados?
+- `POST /api/janela` `{"tickers": [...]}`: janela máxima em comum e o ativo que a limita.
+- `POST /api/backtest`: simulação completa (veja `PedidoBacktest` em `app/server.py`).

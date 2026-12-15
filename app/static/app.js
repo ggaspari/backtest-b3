@@ -1,0 +1,276 @@
+"use strict";
+
+// cor fixa por entidade (nunca pela posição): a cor de cada linha não muda ao ligar/desligar outras
+const COR = { carteira: 1, carteira_bh: 7, IBOV: 2, CDI: 3, IFIX: 4, IDIV: 5, SMLL: 6, IPCA: 8 };
+const TRACO = { carteira_bh: "dash", IPCA: "dot" };
+const ROTULO_CURTO = { carteira: "Carteira", carteira_bh: "Sem rebal." };
+const PADRAO = { modo: "peso", ativos: [{ ticker: "", peso: "", valor: "" }], comparativos: ["IBOV", "CDI"], rebal: "nenhum" };
+const CHAVE_LS = "backtest-b3:v1";
+
+const $ = (id) => document.getElementById(id);
+const fmtPct = (x, casas = 1) => x == null ? "—" : (x * 100).toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas }) + "%";
+const fmtNum = (x, casas = 2) => x == null ? "—" : x.toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
+const fmtReais = (x) => x == null ? "—" : x.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const fmtReaisCurto = (x) => x.toLocaleString("pt-BR", { style: "currency", currency: "BRL", notation: "compact", maximumFractionDigits: 1 });
+const fmtData = (s) => s ? s.split("-").reverse().join("/") : "";
+const cssVar = (nome) => getComputedStyle(document.querySelector(".viz-root")).getPropertyValue(nome).trim();
+const corDe = (id) => cssVar(`--series-${COR[id] || 1}`);
+
+let estado = carregar();
+let janelaMax = null;
+let ultimoResultado = null;
+const validacoes = {}; // ticker -> {ok, inicio, ...}
+
+function carregar() {
+  try { return { ...PADRAO, ...JSON.parse(localStorage.getItem(CHAVE_LS)) }; } catch { return structuredClone(PADRAO); }
+}
+function salvar() { localStorage.setItem(CHAVE_LS, JSON.stringify(estado)); }
+
+async function api(caminho, corpo) {
+  const r = await fetch(caminho, corpo ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) } : {});
+  const dados = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const d = dados.detail;
+    throw new Error(typeof d === "string" ? d : Array.isArray(d) ? d.map((e) => e.msg).join("; ") : `Erro ${r.status}`);
+  }
+  return dados;
+}
+
+// ------------------------------------------------------------------ carteira
+function desenharAtivos() {
+  const tb = $("tb-ativos");
+  tb.innerHTML = "";
+  estado.ativos.forEach((a, i) => {
+    const tr = document.createElement("tr");
+    const campo = estado.modo === "peso" ? "peso" : "valor";
+    tr.innerHTML = `
+      <td><input type="text" value="${a.ticker}" placeholder="PETR4" aria-label="Ticker"></td>
+      <td class="num"><input type="number" min="0" step="${campo === "peso" ? "0.1" : "100"}" value="${a[campo]}" aria-label="${campo === "peso" ? "Peso %" : "Aporte R$"}"></td>
+      <td class="num so-valor peso-calc"></td>
+      <td><span class="status"></span></td>
+      <td><button type="button" class="remover" title="remover" aria-label="remover">×</button></td>`;
+    const [inTicker, inValor] = tr.querySelectorAll("input");
+    inTicker.addEventListener("change", () => {
+      a.ticker = inTicker.value.trim().toUpperCase().replace(/\.SA$/, "");
+      inTicker.value = a.ticker;
+      salvar(); validarTicker(a.ticker, tr); atualizarJanela();
+    });
+    inValor.addEventListener("input", () => { a[campo] = inValor.value; salvar(); atualizarSoma(); });
+    tr.querySelector(".remover").addEventListener("click", () => {
+      estado.ativos.splice(i, 1);
+      if (!estado.ativos.length) estado.ativos.push({ ticker: "", peso: "", valor: "" });
+      salvar(); desenharAtivos(); atualizarJanela();
+    });
+    tb.appendChild(tr);
+    if (a.ticker) mostrarValidacao(a.ticker, tr);
+  });
+  atualizarSoma();
+}
+
+function atualizarSoma() {
+  const nums = estado.ativos.map((a) => parseFloat(estado.modo === "peso" ? a.peso : a.valor) || 0);
+  const soma = nums.reduce((s, x) => s + x, 0);
+  const el = $("soma");
+  if (estado.modo === "peso") {
+    el.textContent = `Σ ${fmtNum(soma, 1)}%`;
+    el.classList.toggle("ruim", Math.abs(soma - 100) > 0.01);
+  } else {
+    el.textContent = `Σ ${fmtReais(soma)}`;
+    el.classList.remove("ruim");
+    document.querySelectorAll(".peso-calc").forEach((td, i) => { td.textContent = soma > 0 ? fmtPct(nums[i] / soma) : "—"; });
+  }
+}
+
+async function validarTicker(ticker, tr) {
+  if (!ticker) { tr.querySelector(".status").textContent = ""; return; }
+  const st = tr.querySelector(".status");
+  st.className = "status"; st.textContent = "verificando…";
+  try { validacoes[ticker] = await api(`/api/validar?ticker=${encodeURIComponent(ticker)}`); }
+  catch (e) { validacoes[ticker] = { ok: false, erro: e.message }; }
+  mostrarValidacao(ticker, tr);
+}
+
+function mostrarValidacao(ticker, tr) {
+  const v = validacoes[ticker];
+  if (!v) return validarTicker(ticker, tr);
+  const st = tr.querySelector(".status");
+  st.className = "status " + (v.ok ? "ok" : "falha");
+  st.textContent = v.ok ? `desde ${fmtData(v.inicio)}` : (v.erro || "sem dados");
+}
+
+let timerJanela;
+function atualizarJanela() {
+  clearTimeout(timerJanela);
+  timerJanela = setTimeout(async () => {
+    const tickers = estado.ativos.map((a) => a.ticker).filter(Boolean);
+    const info = $("info-janela");
+    if (!tickers.length) { janelaMax = null; info.textContent = "Informe os tickers para calcular a janela disponível."; return; }
+    try {
+      janelaMax = await api("/api/janela", { tickers });
+      info.textContent = `Janela disponível: ${fmtData(janelaMax.inicio)} a ${fmtData(janelaMax.fim)} ` +
+        `(início limitado por ${janelaMax.limitante_inicio}).`;
+      for (const el of [$("inicio"), $("fim")]) { el.min = janelaMax.inicio; el.max = janelaMax.fim; }
+      if (!$("inicio").value || $("inicio").value < janelaMax.inicio) $("inicio").value = janelaMax.inicio;
+      if (!$("fim").value || $("fim").value > janelaMax.fim) $("fim").value = janelaMax.fim;
+    } catch (e) { janelaMax = null; info.textContent = e.message; }
+  }, 300);
+}
+
+function aplicarModo() {
+  document.querySelector(".viz-root").classList.toggle("modo-peso", estado.modo === "peso");
+  document.querySelector(".viz-root").classList.toggle("modo-valor", estado.modo === "valor");
+  $("th-entrada").textContent = estado.modo === "peso" ? "Peso (%)" : "Aporte (R$)";
+  document.querySelector(`input[name=modo][value=${estado.modo}]`).checked = true;
+  desenharAtivos();
+}
+
+// ------------------------------------------------------------------ simulação
+async function rodar() {
+  $("erro").textContent = "";
+  const ativos = estado.ativos.filter((a) => a.ticker).map((a) => estado.modo === "peso"
+    ? { ticker: a.ticker, peso: parseFloat(a.peso) || 0 }
+    : { ticker: a.ticker, valor: parseFloat(a.valor) || 0 });
+  if (!ativos.length) { $("erro").textContent = "Inclua pelo menos um ativo."; return; }
+  const vi = parseFloat($("valor-inicial").value);
+  const pedido = {
+    modo: estado.modo, ativos,
+    valor_inicial: estado.modo === "peso" && vi > 0 ? vi : null,
+    rebalanceamento: estado.rebal,
+    comparar_sem_rebalanceamento: $("comparar-bh").checked,
+    comparativos: estado.comparativos,
+    inicio: $("inicio").value || null,
+    fim: $("fim").value || null,
+  };
+  const bt = $("bt-rodar");
+  bt.disabled = true; bt.textContent = "Calculando…";
+  try {
+    ultimoResultado = await api("/api/backtest", pedido);
+    mostrarResultado(ultimoResultado);
+  } catch (e) { $("erro").textContent = e.message; }
+  finally { bt.disabled = false; bt.textContent = "Rodar backtest"; }
+}
+
+function mostrarResultado(r, rolar = true) {
+  $("resultado").hidden = false;
+  document.querySelector(".viz-root").classList.toggle("sem-reais", !r.tem_valor);
+  if (!r.tem_valor) document.querySelector("input[name=unidade][value=pct]").checked = true;
+
+  $("avisos").innerHTML = r.avisos.map((a) => `<li>${escapar(a)}</li>`).join("");
+
+  $("tb-metricas").innerHTML = r.metricas.map((m) => `
+    <tr>
+      <td><span class="chip" style="background:${corDe(m.id)}"></span>${escapar(m.nome)}</td>
+      <td>${fmtData(m.inicio)} – ${fmtData(m.fim)}</td>
+      <td class="num">${fmtPct(m.retorno_total)}</td>
+      <td class="num">${fmtPct(m.cagr, 2)}</td>
+      <td class="num">${fmtPct(m.volatilidade)}</td>
+      <td class="num">${fmtNum(m.sharpe)}</td>
+      <td class="num" title="fundo em ${fmtData(m.data_fundo)}">${fmtPct(m.max_drawdown)}</td>
+      <td class="num col-reais">${fmtReais(m.valor_final)}</td>
+    </tr>`).join("");
+
+  $("tb-pesos").innerHTML = r.pesos.map((p) => `
+    <tr><td>${p.ticker}</td><td class="num">${fmtPct(p.inicial)}</td><td class="num">${fmtPct(p.final)}</td></tr>`).join("");
+
+  desenharGrafico();
+  if (rolar) $("resultado").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function desenharGrafico() {
+  const r = ultimoResultado;
+  if (!r || !window.Plotly) return;
+  const emReais = r.tem_valor && document.querySelector("input[name=unidade]:checked").value === "reais";
+  const log = $("log").checked;
+  const v0 = r.valor_inicial;
+  // em escala log, % não funciona (valores negativos); usa o valor da carteira (R$ ou base 100)
+  const transformar = (v) => emReais ? v : log ? v / v0 * 100 : (v / v0 - 1) * 100;
+  const rotuloY = emReais ? "Valor (R$)" : log ? "Base 100 (escala log)" : "Rentabilidade acumulada (%)";
+  const hoverFmt = emReais ? "R$ %{y:,.2f}" : log ? "%{y:.1f}" : "%{y:+.1f}%";
+  const poucas = r.series.length <= 4;
+
+  const traces = r.series.map((s) => ({
+    x: s.datas, y: s.valores.map(transformar), name: s.nome, type: "scatter", mode: "lines",
+    line: { color: corDe(s.id), width: s.tipo === "carteira" && s.id === "carteira" ? 2.5 : 2, dash: TRACO[s.id] || "solid" },
+    hovertemplate: `${hoverFmt}<extra>${escapar(s.nome)}</extra>`,
+  }));
+  // rótulos diretos no fim das linhas (até 4 séries; a legenda continua presente)
+  const anotacoes = poucas ? r.series.map((s) => ({
+    x: s.datas.at(-1), y: transformar(s.valores.at(-1)), xanchor: "left", yanchor: "middle",
+    text: `${ROTULO_CURTO[s.id] || s.nome} ${emReais ? fmtReaisCurto(s.valores.at(-1)) : log ? fmtNum(transformar(s.valores.at(-1)), 0) : fmtPct(s.valores.at(-1) / v0 - 1, 0)}`,
+    showarrow: false, xshift: 6, font: { size: 11, color: cssVar("--text-secondary") },
+  })) : [];
+
+  const texto = cssVar("--text-secondary"), grade = cssVar("--grid");
+  const layout = {
+    paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
+    font: { family: "system-ui, sans-serif", color: texto, size: 12 },
+    margin: { l: 64, r: poucas ? 170 : 16, t: 8, b: 40 },
+    hovermode: "x unified",
+    hoverlabel: { bgcolor: cssVar("--surface-1"), bordercolor: cssVar("--border"), font: { color: cssVar("--text-primary") } },
+    legend: { orientation: "h", y: -0.18, x: 0 },
+    xaxis: {
+      range: [r.periodo.inicio, r.periodo.fim], autorange: false,
+      gridcolor: grade, linecolor: grade, showspikes: true, spikemode: "across", spikethickness: 1, spikecolor: texto, spikedash: "dot",
+      rangeselector: {
+        x: 0, y: 1.02, bgcolor: cssVar("--surface-0"), activecolor: cssVar("--accent"), font: { color: texto },
+        buttons: [
+          { count: 1, label: "1A", step: "year", stepmode: "backward" },
+          { count: 3, label: "3A", step: "year", stepmode: "backward" },
+          { count: 5, label: "5A", step: "year", stepmode: "backward" },
+          { count: 10, label: "10A", step: "year", stepmode: "backward" },
+          { step: "all", label: "Máx" },
+        ],
+      },
+    },
+    yaxis: {
+      title: { text: rotuloY }, gridcolor: grade, zerolinecolor: cssVar("--text-muted"), type: log ? "log" : "linear",
+      ticksuffix: !emReais && !log ? "%" : "", tickformat: emReais ? ",.0f" : undefined,
+    },
+    separators: ",.",
+    annotations: anotacoes,
+  };
+  Plotly.react("grafico", traces, layout, { responsive: true, displaylogo: false, locale: "pt-BR",
+    modeBarButtonsToRemove: ["lasso2d", "select2d", "autoScale2d"] });
+}
+
+function escapar(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+// ------------------------------------------------------------------ início
+async function iniciar() {
+  const op = await api("/api/opcoes");
+  $("versao").textContent = op.versao !== "dev" ? `· ${op.versao}` : "";
+
+  const sel = $("rebal");
+  sel.innerHTML = op.rebalanceamentos.map((r) => `<option value="${r.id}">${r.nome}</option>`).join("");
+  sel.value = estado.rebal;
+  const atualizarBH = () => { $("lb-bh").style.visibility = estado.rebal === "nenhum" ? "hidden" : "visible"; };
+  sel.addEventListener("change", () => { estado.rebal = sel.value; salvar(); atualizarBH(); });
+  atualizarBH();
+
+  $("comparativos").innerHTML = op.comparativos.map((c) => `
+    <label class="check"><input type="checkbox" value="${c.id}" ${estado.comparativos.includes(c.id) ? "checked" : ""}>
+    <span class="amostra" style="background:${corDe(c.id)}"></span>${escapar(c.nome)}</label>`).join("");
+  $("comparativos").addEventListener("change", () => {
+    estado.comparativos = [...document.querySelectorAll("#comparativos input:checked")].map((i) => i.value);
+    salvar();
+  });
+
+  document.querySelectorAll("input[name=modo]").forEach((r) => r.addEventListener("change", () => { estado.modo = r.value; salvar(); aplicarModo(); }));
+  $("bt-add").addEventListener("click", () => { estado.ativos.push({ ticker: "", peso: "", valor: "" }); salvar(); desenharAtivos(); });
+  $("bt-normalizar").addEventListener("click", () => {
+    const soma = estado.ativos.reduce((s, a) => s + (parseFloat(a.peso) || 0), 0);
+    if (soma <= 0) return;
+    estado.ativos.forEach((a) => { a.peso = ((parseFloat(a.peso) || 0) * 100 / soma).toFixed(2); });
+    salvar(); desenharAtivos();
+  });
+  $("bt-max").addEventListener("click", () => { if (janelaMax) { $("inicio").value = janelaMax.inicio; $("fim").value = janelaMax.fim; } });
+  $("bt-rodar").addEventListener("click", rodar);
+  document.querySelectorAll("input[name=unidade]").forEach((r) => r.addEventListener("change", desenharGrafico));
+  $("log").addEventListener("change", desenharGrafico);
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => ultimoResultado && mostrarResultado(ultimoResultado, false));
+
+  aplicarModo();
+  atualizarJanela();
+}
+
+iniciar().catch((e) => { $("erro").textContent = "Falha ao iniciar: " + e.message; });

@@ -1,0 +1,92 @@
+import pandas as pd
+import pytest
+from fastapi.testclient import TestClient
+
+import server
+from dados import fontes
+from dados.yahoo import TickerSemDados
+
+IDX = pd.date_range("2018-01-01", "2024-12-31", freq="B")
+
+
+def _precos(t):
+    import numpy as np
+    if t == "NOVA3":
+        idx = IDX[IDX >= "2021-01-04"]
+        return pd.Series(np.linspace(10, 20, len(idx)), index=idx)
+    if t in ("PETR4", "VALE3"):
+        base = 10 if t == "PETR4" else 50
+        return pd.Series(base * np.linspace(1, 2, len(IDX)), index=IDX)
+    raise TickerSemDados(t)
+
+
+def _comparativo(chave):
+    import numpy as np
+    if chave == "IFIX":  # começa depois da carteira
+        idx = IDX[IDX >= "2020-11-27"]
+        return pd.Series(np.linspace(100, 110, len(idx)), index=idx)
+    return pd.Series(np.linspace(1, 1.5, len(IDX)), index=IDX)
+
+
+@pytest.fixture
+def cliente(monkeypatch):
+    monkeypatch.setattr(fontes, "preco", lambda t: _precos(fontes.normalizar_ticker(t)))
+    monkeypatch.setattr(fontes, "comparativo", _comparativo)
+    return TestClient(server.app)
+
+
+def test_validar(cliente):
+    assert cliente.get("/api/validar?ticker=petr4.sa").json()["ok"] is True
+    r = cliente.get("/api/validar?ticker=XXXX3").json()
+    assert r["ok"] is False and r["ticker"] == "XXXX3"
+
+
+def test_janela_limitada_pelo_mais_novo(cliente):
+    r = cliente.post("/api/janela", json={"tickers": ["PETR4", "NOVA3"]}).json()
+    assert r["inicio"] == "2021-01-04" and r["limitante_inicio"] == "NOVA3"
+
+
+def test_backtest_pesos(cliente):
+    r = cliente.post("/api/backtest", json={
+        "modo": "peso",
+        "ativos": [{"ticker": "PETR4", "peso": 60}, {"ticker": "VALE3", "peso": 40}],
+        "comparativos": ["IBOV", "IFIX"], "rebalanceamento": "M", "comparar_sem_rebalanceamento": True,
+    })
+    assert r.status_code == 200, r.text
+    d = r.json()
+    ids = [s["id"] for s in d["series"]]
+    assert ids == ["carteira", "carteira_bh", "IBOV", "IFIX"]
+    assert d["tem_valor"] is False and d["valor_inicial"] == 100
+    ifix = next(s for s in d["series"] if s["id"] == "IFIX")
+    cart = next(s for s in d["series"] if s["id"] == "carteira")
+    # IFIX começa no valor da carteira nessa data
+    i = cart["datas"].index(ifix["datas"][0])
+    assert ifix["valores"][0] == pytest.approx(cart["valores"][i], abs=1e-3)
+    assert any("IFIX" in a for a in d["avisos"])
+    assert cart["valores"][-1] == pytest.approx(200, rel=1e-3)  # ambos dobraram
+    assert {m["id"] for m in d["metricas"]} == set(ids)
+
+
+def test_backtest_valores_calcula_pesos(cliente):
+    d = cliente.post("/api/backtest", json={
+        "modo": "valor",
+        "ativos": [{"ticker": "PETR4", "valor": 7500}, {"ticker": "VALE3", "valor": 2500}],
+    }).json()
+    assert d["tem_valor"] is True and d["valor_inicial"] == 10000
+    assert [p["inicial"] for p in d["pesos"]] == pytest.approx([0.75, 0.25])
+
+
+def test_backtest_erros(cliente):
+    r = cliente.post("/api/backtest", json={"ativos": [{"ticker": "PETR4", "peso": 90}]})
+    assert r.status_code == 422 and "100%" in r.json()["detail"]
+    r = cliente.post("/api/backtest", json={"ativos": [{"ticker": "XXXX3", "peso": 100}]})
+    assert r.status_code == 422 and "XXXX3" in r.json()["detail"]
+
+
+def test_inicio_antes_da_janela_e_ajustado(cliente):
+    d = cliente.post("/api/backtest", json={
+        "ativos": [{"ticker": "PETR4", "peso": 50}, {"ticker": "NOVA3", "peso": 50}],
+        "inicio": "2015-01-01",
+    }).json()
+    assert d["periodo"]["inicio"] == "2021-01-04"
+    assert any("NOVA3" in a for a in d["avisos"])

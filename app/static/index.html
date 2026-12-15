@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Backtest B3</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+<div class="viz-root">
+  <header>
+    <h1>Backtest de carteira B3</h1>
+    <p class="sub">Preços ajustados por proventos (Yahoo Finance) · CDI e IPCA do Banco Central</p>
+  </header>
+
+  <main>
+    <section class="card" id="sec-carteira">
+      <div class="linha-titulo">
+        <h2>1. Carteira</h2>
+        <div class="seg" role="radiogroup" aria-label="Modo de entrada">
+          <label><input type="radio" name="modo" value="peso" checked> Pesos (%)</label>
+          <label><input type="radio" name="modo" value="valor"> Aporte (R$)</label>
+        </div>
+      </div>
+
+      <table class="ativos">
+        <thead>
+          <tr>
+            <th>Ticker</th>
+            <th class="num" id="th-entrada">Peso (%)</th>
+            <th class="num so-valor">Peso calculado</th>
+            <th>Dados</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="tb-ativos"></tbody>
+        <tfoot>
+          <tr>
+            <td><button type="button" id="bt-add" class="leve">+ ativo</button></td>
+            <td class="num"><strong id="soma"></strong></td>
+            <td class="so-valor"></td>
+            <td colspan="2"><button type="button" id="bt-normalizar" class="leve so-peso">normalizar para 100%</button></td>
+          </tr>
+        </tfoot>
+      </table>
+
+      <label class="campo so-peso">Valor inicial simulado (R$, opcional)
+        <input type="number" id="valor-inicial" min="0" step="100" placeholder="ex.: 10000">
+      </label>
+    </section>
+
+    <section class="card">
+      <h2>2. Simulação</h2>
+      <div class="grade">
+        <label class="campo">Rebalanceamento
+          <select id="rebal"></select>
+        </label>
+        <label class="check" id="lb-bh"><input type="checkbox" id="comparar-bh"> mostrar também comprar e segurar</label>
+      </div>
+
+      <fieldset>
+        <legend>Comparar com</legend>
+        <div id="comparativos" class="checks"></div>
+        <p class="nota">≈ aproximado pelo ETF que replica o índice (tem taxa de administração e começa no lançamento do ETF).</p>
+      </fieldset>
+
+      <div class="grade">
+        <label class="campo">Início <input type="date" id="inicio"></label>
+        <label class="campo">Fim <input type="date" id="fim"></label>
+        <button type="button" id="bt-max" class="leve">janela máxima</button>
+      </div>
+      <p class="nota" id="info-janela">Informe os tickers para calcular a janela disponível.</p>
+
+      <button type="button" id="bt-rodar" class="primario">Rodar backtest</button>
+      <p class="erro" id="erro" role="alert"></p>
+    </section>
+
+    <section class="card" id="resultado" hidden>
+      <div class="linha-titulo">
+        <h2>Rentabilidade acumulada</h2>
+        <div class="controles">
+          <div class="seg" role="radiogroup" aria-label="Unidade">
+            <label><input type="radio" name="unidade" value="pct" checked> %</label>
+            <label id="lb-reais"><input type="radio" name="unidade" value="reais"> R$</label>
+          </div>
+          <label class="check"><input type="checkbox" id="log"> escala log</label>
+        </div>
+      </div>
+      <ul id="avisos" class="avisos"></ul>
+      <div id="grafico"></div>
+
+      <h3>Métricas</h3>
+      <div class="rolagem">
+        <table class="metricas">
+          <thead>
+            <tr>
+              <th></th><th>Período</th><th class="num">Retorno total</th><th class="num">Ao ano</th>
+              <th class="num">Volatilidade a.a.</th><th class="num">Sharpe</th><th class="num">Queda máx.</th>
+              <th class="num col-reais">Valor final</th>
+            </tr>
+          </thead>
+          <tbody id="tb-metricas"></tbody>
+        </table>
+      </div>
+      <p class="nota">Sharpe = excesso de retorno sobre o CDI ÷ volatilidade, anualizados (252 pregões). Queda máxima = maior perda de um pico até um fundo.</p>
+
+      <h3>Alocação</h3>
+      <table class="pesos">
+        <thead><tr><th>Ativo</th><th class="num">Inicial</th><th class="num">Final</th></tr></thead>
+        <tbody id="tb-pesos"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <footer>Simulação teórica: frações de ação permitidas, sem custos nem impostos; JCP ajustado pelo valor bruto. <span id="versao"></span></footer>
+</div>
+</body>
+</html>

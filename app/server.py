@@ -1,0 +1,272 @@
+"""API e interface web do backtest de carteiras da B3."""
+from __future__ import annotations
+
+import logging
+import os
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Literal
+
+import pandas as pd
+from fastapi import FastAPI, HTTPException
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, field_validator
+
+import metricas
+import motor
+from dados import fontes
+from dados.yahoo import TickerSemDados
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("backtest")
+
+VERSAO = os.environ.get("APP_VERSION", "dev")
+DIAS_DEFASAGEM = 10  # tolerância para considerar um ativo "sem cotação recente"
+
+app = FastAPI(title="Backtest B3", version=VERSAO)
+_pool = ThreadPoolExecutor(max_workers=4)
+
+
+# ---------------------------------------------------------------- modelos
+class Ativo(BaseModel):
+    ticker: str = Field(min_length=1, max_length=20)
+    peso: float | None = None   # % (modo "peso")
+    valor: float | None = None  # R$ (modo "valor")
+
+    @field_validator("ticker")
+    @classmethod
+    def _normaliza(cls, v: str) -> str:
+        return fontes.normalizar_ticker(v)
+
+
+class PedidoJanela(BaseModel):
+    tickers: list[str] = Field(min_length=1, max_length=50)
+
+
+class PedidoBacktest(BaseModel):
+    modo: Literal["peso", "valor"] = "peso"
+    ativos: list[Ativo] = Field(min_length=1, max_length=50)
+    valor_inicial: float | None = Field(default=None, gt=0)
+    rebalanceamento: Literal["nenhum", "M", "Q", "S", "A"] = "nenhum"
+    comparar_sem_rebalanceamento: bool = False
+    comparativos: list[str] = []
+    inicio: str | None = None
+    fim: str | None = None
+
+
+# ---------------------------------------------------------------- utilidades
+def _data(ts: pd.Timestamp) -> str:
+    return ts.strftime("%Y-%m-%d")
+
+
+def _carregar_precos(tickers: list[str]) -> dict[str, pd.Series]:
+    unicos = list(dict.fromkeys(fontes.normalizar_ticker(t) for t in tickers))
+    resultados = dict(zip(unicos, _pool.map(_tentar_preco, unicos)))
+    invalidos = [t for t, s in resultados.items() if s is None]
+    if invalidos:
+        raise HTTPException(422, f"Sem dados no Yahoo Finance para: {', '.join(invalidos)}")
+    return resultados
+
+
+def _tentar_preco(ticker: str) -> pd.Series | None:
+    try:
+        return fontes.preco(ticker)
+    except TickerSemDados:
+        return None
+    except Exception as exc:  # falha de rede etc.
+        log.exception("erro ao baixar %s", ticker)
+        raise HTTPException(502, f"Falha ao consultar dados de {ticker}: {exc}") from exc
+
+
+def _tentar_comparativo(chave: str) -> pd.Series | None:
+    try:
+        return fontes.comparativo(chave)
+    except Exception:
+        log.exception("erro ao baixar comparativo %s", chave)
+        return None
+
+
+def _pontos(serie: pd.Series) -> dict:
+    return {
+        "datas": [_data(d) for d in serie.index],
+        "valores": [round(float(v), 4) for v in serie.values],
+    }
+
+
+# ---------------------------------------------------------------- rotas
+@app.get("/healthz")
+def healthz():
+    return {"ok": True, "versao": VERSAO}
+
+
+@app.get("/api/opcoes")
+def opcoes():
+    return {
+        "versao": VERSAO,
+        "comparativos": [
+            {"id": k, "nome": nome, "aproximado": aprox}
+            for k, (nome, _, aprox) in fontes.COMPARATIVOS.items()
+        ],
+        "rebalanceamentos": [{"id": k, "nome": v} for k, v in motor.REBALANCEAMENTOS.items()],
+    }
+
+
+@app.get("/api/validar")
+def validar(ticker: str):
+    t = fontes.normalizar_ticker(ticker)
+    if not t:
+        raise HTTPException(422, "Ticker vazio")
+    serie = _tentar_preco(t)
+    if serie is None:
+        return {"ok": False, "ticker": t, "erro": "Sem dados no Yahoo Finance"}
+    return {
+        "ok": True,
+        "ticker": t,
+        "inicio": _data(serie.index.min()),
+        "fim": _data(serie.index.max()),
+        "ultimo_preco": round(float(serie.iloc[-1]), 2),
+    }
+
+
+@app.post("/api/janela")
+def janela(pedido: PedidoJanela):
+    series = _carregar_precos(pedido.tickers)
+    try:
+        j = motor.calcular_janela(series)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {
+        "inicio": _data(j.inicio),
+        "fim": _data(j.fim),
+        "limitante_inicio": j.limitante_inicio,
+        "limitante_fim": j.limitante_fim,
+        "ativos": {
+            t: {"inicio": _data(s.index.min()), "fim": _data(s.index.max())}
+            for t, s in series.items()
+        },
+    }
+
+
+@app.post("/api/backtest")
+def backtest(pedido: PedidoBacktest):
+    avisos: list[str] = []
+
+    # 1. carteira -> pesos e valor inicial
+    tickers = [a.ticker for a in pedido.ativos]
+    if len(set(tickers)) != len(tickers):
+        raise HTTPException(422, "Há tickers repetidos na carteira")
+    if pedido.modo == "valor":
+        if any(a.valor is None for a in pedido.ativos):
+            raise HTTPException(422, "Informe o aporte (R$) de todos os ativos")
+        try:
+            pesos, valor_inicial = motor.pesos_de_valores({a.ticker: a.valor for a in pedido.ativos})
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        tem_valor = True
+    else:
+        if any(a.peso is None or a.peso < 0 for a in pedido.ativos):
+            raise HTTPException(422, "Informe pesos não negativos para todos os ativos")
+        soma = sum(a.peso for a in pedido.ativos)
+        if abs(soma - 100) > 0.01:
+            raise HTTPException(422, f"Os pesos somam {soma:.2f}% (precisam somar 100%)")
+        pesos = {a.ticker: a.peso / 100 for a in pedido.ativos}
+        tem_valor = pedido.valor_inicial is not None
+        valor_inicial = pedido.valor_inicial or 100.0
+    pesos = {t: w for t, w in pesos.items() if w > 0}
+    if not pesos:
+        raise HTTPException(422, "A carteira não tem nenhum ativo com peso positivo")
+
+    # 2. dados e janela
+    series = _carregar_precos(list(pesos))
+    try:
+        jan = motor.calcular_janela(series)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    inicio = max(pd.Timestamp(pedido.inicio), jan.inicio) if pedido.inicio else jan.inicio
+    fim = min(pd.Timestamp(pedido.fim), jan.fim) if pedido.fim else jan.fim
+    if pedido.inicio and pd.Timestamp(pedido.inicio) < jan.inicio:
+        avisos.append(
+            f"Início ajustado para {_data(jan.inicio)}: {jan.limitante_inicio} não tem cotação antes disso."
+        )
+    hoje = pd.Timestamp.today().normalize()
+    for t, s in series.items():
+        if (hoje - s.index.max()).days > DIAS_DEFASAGEM:
+            avisos.append(f"{t} não tem cotação desde {_data(s.index.max())} (deslistado ou ticker trocado?).")
+
+    try:
+        precos = motor.alinhar(series, inicio, fim)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+    # 3. simulação
+    nome_rebal = motor.REBALANCEAMENTOS[pedido.rebalanceamento]
+    carteira, pesos_finais = motor.simular(precos, pesos, valor_inicial, pedido.rebalanceamento)
+    resultado_series = [{"id": "carteira", "nome": f"Carteira ({nome_rebal.lower()})",
+                         "tipo": "carteira", "aproximado": False, **_pontos(carteira)}]
+    curvas = {"carteira": (resultado_series[0]["nome"], carteira)}
+
+    if pedido.comparar_sem_rebalanceamento and pedido.rebalanceamento != "nenhum":
+        bh, _ = motor.simular(precos, pesos, valor_inicial, "nenhum")
+        nome = "Carteira (comprar e segurar)"
+        resultado_series.append({"id": "carteira_bh", "nome": nome, "tipo": "carteira",
+                                 "aproximado": False, **_pontos(bh)})
+        curvas["carteira_bh"] = (nome, bh)
+
+    # 4. comparativos (CDI é sempre carregado: é a taxa livre de risco do Sharpe)
+    pedidos_cmp = [c for c in dict.fromkeys(pedido.comparativos) if c in fontes.COMPARATIVOS]
+    chaves = list(dict.fromkeys(pedidos_cmp + ["CDI"]))
+    brutos = dict(zip(chaves, _pool.map(_tentar_comparativo, chaves)))
+    cdi = brutos.get("CDI")
+    if cdi is None:
+        avisos.append("Não foi possível obter o CDI; o índice de Sharpe não foi calculado.")
+
+    for chave in pedidos_cmp:
+        nome, _, aprox = fontes.COMPARATIVOS[chave]
+        bruto = brutos.get(chave)
+        if bruto is None:
+            avisos.append(f"Não foi possível obter {nome}.")
+            continue
+        alinhado = bruto.reindex(bruto.index.union(carteira.index)).ffill()
+        alinhado = alinhado.reindex(carteira.index).loc[bruto.index.min():].dropna()
+        if len(alinhado) < 2:
+            avisos.append(f"{nome} não tem dados no período simulado.")
+            continue
+        base_data = alinhado.index[0]
+        # começa no valor da carteira na data em que o comparativo passa a existir
+        rebased = alinhado / alinhado.iloc[0] * carteira.loc[base_data]
+        if base_data > carteira.index[0]:
+            avisos.append(f"{nome} só tem dados a partir de {_data(base_data)}; a linha começa nessa data.")
+        resultado_series.append({"id": chave, "nome": nome, "tipo": "comparativo",
+                                 "aproximado": aprox, **_pontos(rebased)})
+        curvas[chave] = (nome, rebased)
+
+    # 5. métricas
+    tabela = []
+    for id_, (nome, serie) in curvas.items():
+        m = metricas.calcular(serie, cdi)
+        tabela.append({"id": id_, "nome": nome, **m})
+
+    return {
+        "janela": {
+            "inicio": _data(jan.inicio), "fim": _data(jan.fim),
+            "limitante_inicio": jan.limitante_inicio, "limitante_fim": jan.limitante_fim,
+        },
+        "periodo": {"inicio": _data(carteira.index[0]), "fim": _data(carteira.index[-1])},
+        "valor_inicial": valor_inicial,
+        "tem_valor": tem_valor,
+        "series": resultado_series,
+        "metricas": tabela,
+        "pesos": [
+            {"ticker": t, "inicial": pesos[t], "final": pesos_finais[t]} for t in pesos
+        ],
+        "avisos": avisos,
+    }
+
+
+app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="static")
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8000")))
