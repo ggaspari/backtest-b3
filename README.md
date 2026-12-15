@@ -167,7 +167,7 @@ sem privilégios.
 ## Instalando no CasaOS
 
 A cada push na `main`, o GitHub Actions publica `ghcr.io/ggaspari/backtest-b3:latest`
-(amd64 e arm64). A imagem é pública, mas o código continua privado.
+(amd64 e arm64). A imagem é pública, sem necessidade de login para baixar.
 
 1. No CasaOS: **+** → **Install a customized app** → **Import**, cole
    [`casaos/docker-compose.yml`](casaos/docker-compose.yml) e confirme.
