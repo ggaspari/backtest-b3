@@ -22,6 +22,33 @@ Backtest de carteiras de ações e FIIs da B3 com interface web.
   na data em que passa a existir, partindo do valor da carteira naquele dia.
 - As séries ficam em cache SQLite (`DATA_DIR`) por 12 horas.
 
+## Exemplo
+
+> ⚠️ **Cálculos apenas simulados**, feitos com dados históricos e as premissas acima
+> (sem custos, impostos nem lotes). Não são recomendação de investimento, e rentabilidade
+> passada não garante rentabilidade futura.
+
+Carteira de exemplo com 25% em cada ativo: **VALE3**, **KLBN11**, **IVVB11** e **LFTS11**,
+rebalanceamento trimestral, R$ 10.000 iniciais, comparada com Ibovespa, CDI e IPCA.
+Dados até 15/12/2026. O exemplo original pedia VALE5, mas as preferenciais da Vale foram
+convertidas em ordinárias em 2017, então entrou a VALE3.
+
+**1. Montando a carteira.** A janela começa em 08/11/2022, limitada pelo LFTS11, o ativo mais novo.
+
+![Entrada da carteira de exemplo (simulação)](docs/img/entrada.png)
+
+**2. Resultado.** Rentabilidade acumulada, métricas e alocação inicial e final (simulação).
+
+![Resultado do backtest da carteira de exemplo (simulação)](docs/img/resultado.png)
+
+**3. Tooltip.** Ao passar o mouse, todas as séries naquela data (simulação).
+
+![Tooltip do gráfico na carteira de exemplo (simulação)](docs/img/tooltip.png)
+
+**4. No celular** (simulação).
+
+<img src="docs/img/celular.png" alt="Resultado da carteira de exemplo no celular (simulação)" width="320">
+
 ## Rodando localmente
 
 ```bash

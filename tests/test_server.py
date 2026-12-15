@@ -68,6 +68,15 @@ def test_backtest_pesos(cliente):
     assert any("IFIX" in a for a in d["avisos"])
     assert cart["valores"][-1] == pytest.approx(200, rel=1e-3)  # ambos dobraram
     assert {m["id"] for m in d["metricas"]} == set(ids)
+    assert next(m for m in d["metricas"] if m["id"] == "carteira")["sharpe"] is not None
+
+
+def test_sem_sharpe_para_cdi_e_ipca(cliente):
+    d = cliente.post("/api/backtest", json={
+        "ativos": [{"ticker": "PETR4", "peso": 100}], "comparativos": ["CDI", "IPCA", "IBOV"],
+    }).json()
+    sharpe = {m["id"]: m["sharpe"] for m in d["metricas"]}
+    assert sharpe["CDI"] is None and sharpe["IPCA"] is None and sharpe["IBOV"] is not None
 
 
 def test_backtest_valores_calcula_pesos(cliente):

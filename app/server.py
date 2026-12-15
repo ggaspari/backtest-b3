@@ -245,7 +245,8 @@ def backtest(pedido: PedidoBacktest):
     # 5. métricas
     tabela = []
     for id_, (nome, serie) in curvas.items():
-        m = metricas.calcular(serie, cdi)
+        # Sharpe não faz sentido para a própria taxa livre de risco nem para a inflação
+        m = metricas.calcular(serie, None if id_ in ("CDI", "IPCA") else cdi)
         tabela.append({"id": id_, "nome": nome, **m})
 
     return {
