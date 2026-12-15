@@ -6,7 +6,7 @@ import time
 
 import pandas as pd
 
-from . import bcb, cache, yahoo
+from . import b3, bcb, cache, yahoo
 from .yahoo import TickerSemDados
 
 log = logging.getLogger(__name__)
@@ -16,9 +16,16 @@ COMPARATIVOS = {
     "IBOV": ("Ibovespa", lambda: yahoo.baixar("^BVSP"), False),
     "CDI": ("CDI", bcb.indice_cdi, False),
     "IPCA": ("IPCA", bcb.indice_ipca, False),
-    "IFIX": ("IFIX ≈ XFIX11", lambda: yahoo.baixar("XFIX11.SA"), True),
-    "IDIV": ("IDIV ≈ DIVO11", lambda: yahoo.baixar("DIVO11.SA"), True),
-    "SMLL": ("SMLL ≈ SMAL11", lambda: yahoo.baixar("SMAL11.SA"), True),
+    "IFIX": ("IFIX", lambda: b3.indice("IFIX"), False),
+    "IDIV": ("IDIV", lambda: b3.indice("IDIV"), False),
+    "SMLL": ("SMLL", lambda: b3.indice("SMLL"), False),
+}
+
+# reserva quando a fonte oficial falha: chave -> (rótulo, função)
+RESERVAS = {
+    "IFIX": ("IFIX ≈ XFIX11", lambda: yahoo.baixar("XFIX11.SA")),
+    "IDIV": ("IDIV ≈ DIVO11", lambda: yahoo.baixar("DIVO11.SA")),
+    "SMLL": ("SMLL ≈ SMAL11", lambda: yahoo.baixar("SMAL11.SA")),
 }
 
 
@@ -59,6 +66,45 @@ def preco(ticker: str) -> pd.Series:
         raise
 
 
-def comparativo(chave: str) -> pd.Series:
-    _, baixar, _ = COMPARATIVOS[chave]
-    return _obter(f"cmp:{chave}", baixar)
+def _chave_cache(chave: str) -> str:
+    # os índices da B3 usam outra chave: até a v8, "cmp:IFIX" guardava o ETF XFIX11,
+    # e reaproveitá-la mostraria o ETF com o rótulo de índice oficial
+    return f"b3:{chave}" if chave in RESERVAS else f"cmp:{chave}"
+
+
+def comparativo(chave: str) -> tuple[pd.Series, str, bool, str | None]:
+    """(série, rótulo, é aproximação?, aviso). Usa a reserva se a fonte oficial falhar."""
+    nome, baixar, aprox = COMPARATIVOS[chave]
+    try:
+        return _obter(_chave_cache(chave), baixar), nome, aprox, None
+    except Exception as exc:
+        if chave not in RESERVAS:
+            raise
+        log.warning("fonte oficial de %s falhou (%s); usando reserva", chave, exc)
+        nome_r, baixar_r = RESERVAS[chave]
+        aviso = (f"Não foi possível obter o {nome} oficial da B3; usando {nome_r.split('≈ ')[1]} "
+                 "(ETF que replica o índice) como aproximação.")
+        return _obter(f"cmp:{chave}:reserva", baixar_r), nome_r, True, aviso
+
+
+def pre_aquecer(rodadas: int = 3, intervalo: float = 60) -> None:
+    """Baixa os índices oficiais em segundo plano, para o primeiro backtest não esperar.
+
+    O que falhar é tentado de novo depois de `intervalo` segundos; como o cache é
+    por ano, cada rodada só busca os anos que faltaram.
+    """
+    pendentes = list(RESERVAS)
+    for rodada in range(rodadas):
+        if rodada:
+            time.sleep(intervalo)
+        falhas = []
+        for chave in pendentes:
+            try:
+                _obter(_chave_cache(chave), COMPARATIVOS[chave][1])
+                log.info("índice %s em cache", chave)
+            except Exception as exc:
+                log.warning("pré-aquecimento de %s falhou (rodada %d): %s", chave, rodada + 1, exc)
+                falhas.append(chave)
+        pendentes = falhas
+        if not pendentes:
+            return

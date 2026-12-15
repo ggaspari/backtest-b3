@@ -25,10 +25,13 @@ def _precos(t):
 
 def _comparativo(chave):
     import numpy as np
+    nome = fontes.COMPARATIVOS[chave][0]
     if chave == "IFIX":  # começa depois da carteira
         idx = IDX[IDX >= "2020-11-27"]
-        return pd.Series(np.linspace(100, 110, len(idx)), index=idx)
-    return pd.Series(np.linspace(1, 1.5, len(IDX)), index=IDX)
+        return pd.Series(np.linspace(100, 110, len(idx)), index=idx), nome, False, None
+    if chave == "SMLL":  # fonte oficial "falhou": veio a reserva
+        return pd.Series(np.linspace(1, 1.2, len(IDX)), index=IDX), "SMLL ≈ SMAL11", True, "Não foi possível obter o SMLL oficial da B3."
+    return pd.Series(np.linspace(1, 1.5, len(IDX)), index=IDX), nome, False, None
 
 
 @pytest.fixture
@@ -129,3 +132,10 @@ def test_reduzir_privilegios_entrega_pasta_de_dados():
     for p in (pasta, pasta / "cache.sqlite", pasta / "novo"):
         assert (p.stat().st_uid, p.stat().st_gid) == (1000, 1000)
     shutil.rmtree(base)
+
+
+def test_comparativo_com_reserva_aparece_marcado(cliente):
+    d = cliente.post("/api/backtest", json={"ativos": [{"ticker": "PETR4", "peso": 100}], "comparativos": ["SMLL"]}).json()
+    smll = next(x for x in d["series"] if x["id"] == "SMLL")
+    assert smll["nome"] == "SMLL ≈ SMAL11" and smll["aproximado"] is True
+    assert any("SMLL oficial" in a for a in d["avisos"])

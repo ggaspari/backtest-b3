@@ -5,7 +5,8 @@ Backtest de carteiras de ações e FIIs da B3 com interface web.
 - Carteira por **pesos (%)**, com valor inicial opcional, ou por **aporte em R$** por ativo (os pesos são calculados).
 - **Janela automática**: o início é limitado pelo ativo com histórico mais curto, e a tela mostra qual é ele.
 - **Rebalanceamento**: comprar e segurar, mensal, trimestral, semestral ou anual (dá para ver as duas curvas juntas).
-- **Comparativos**: Ibovespa, CDI, IPCA e, de forma aproximada pelos ETFs, IFIX (XFIX11), IDIV (DIVO11) e SMLL (SMAL11).
+- **Comparativos**: Ibovespa, CDI, IPCA e os índices oficiais da B3 IFIX, IDIV e SMLL. Se a B3 não
+  responder, estes três são aproximados pelos ETFs que os replicam (XFIX11, DIVO11, SMAL11).
 - **Métricas**: retorno total, ao ano, volatilidade, Sharpe (sobre o CDI) e drawdown máximo.
 - **Drawdown**: painel abaixo do gráfico com a queda desde o último pico em cada data (o zoom vale para os dois).
 - **Retornos mensais**: mapa de calor ano × mês, com o total de cada ano, para a carteira ou qualquer comparativo.
@@ -17,6 +18,7 @@ Backtest de carteiras de ações e FIIs da B3 com interface web.
 | Série | Fonte |
 |---|---|
 | Ações, FIIs, ETFs, Ibovespa | Yahoo Finance (`yfinance`), preço ajustado por proventos e desdobramentos |
+| IFIX, IDIV, SMLL | B3, estatísticas históricas dos índices (fechamento diário). Reserva: ETFs XFIX11, DIVO11, SMAL11 no Yahoo |
 | CDI | Banco Central, SGS série 12 |
 | IPCA | Banco Central, SGS série 433 |
 
@@ -24,6 +26,9 @@ Backtest de carteiras de ações e FIIs da B3 com interface web.
 - Frações de ação permitidas, sem custos de corretagem nem impostos.
 - Um comparativo que começa depois da carteira não encurta o backtest: a linha dele começa
   na data em que passa a existir, partindo do valor da carteira naquele dia.
+- Os índices da B3 são baixados ano a ano: anos fechados ficam em cache para sempre e o ano
+  corrente é atualizado a cada 12 horas. Ao subir, o servidor já baixa os três em segundo plano
+  (desligue com `PRE_AQUECER=0`). O IFIX começa em 12/2010, o IDIV em 12/2005 e o SMLL em 08/2005.
 - As séries ficam em cache SQLite (`DATA_DIR/cache.sqlite`) por 12 horas. As carteiras salvas ficam
   em outro arquivo (`DATA_DIR/carteiras.sqlite`), então dá para apagar o cache sem perder as carteiras.
 - Carteira salva com o período igual à janela máxima não grava datas: ao abrir depois, ela usa
@@ -69,8 +74,10 @@ ativo e avisa quando encontra:
 - variação de **mais de 25%** em um único dia.
 
 O aviso aparece como "⚠ dados suspeitos" ao lado do ticker (passe o mouse para ver os trechos)
-e no topo do resultado do backtest. Ele não corrige nada: indica que o resultado pode estar
-distorcido e que vale trocar por um ativo equivalente.
+e no topo do resultado do backtest. Nem todo aviso é erro da fonte: ativos pouco negociados
+(muitos FIIs por volta de 2011, por exemplo) ficam dias sem negócio, e o preço fica parado de verdade.
+O aviso não corrige nada: indica que o resultado pode estar distorcido. Quando for erro da fonte,
+vale trocar por um ativo equivalente; quando for falta de liquidez, vale começar o período mais tarde.
 
 ## Rodando localmente
 
@@ -123,6 +130,7 @@ docker compose pull && docker compose up -d   # atualiza para a imagem mais nova
 | `DATA_DIR` | `/data` | pasta do cache |
 | `YAHOO_TIMEOUT` | `45` | limite de tempo, em segundos, de cada download no Yahoo |
 | `YAHOO_PARALELO` | `3` | máximo de downloads simultâneos |
+| `PRE_AQUECER` | `1` | baixar os índices da B3 em segundo plano ao iniciar (`0` desliga) |
 | `TZ` | — | fuso horário dos logs |
 
 ## Instalando no CasaOS

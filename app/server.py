@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
@@ -26,7 +28,15 @@ log = logging.getLogger("backtest")
 VERSAO = os.environ.get("APP_VERSION", "dev")
 DIAS_DEFASAGEM = 10  # tolerância para considerar um ativo "sem cotação recente"
 
-app = FastAPI(title="Backtest B3", version=VERSAO)
+@asynccontextmanager
+async def _ciclo_de_vida(_app):
+    # baixa os índices oficiais da B3 em segundo plano logo ao subir
+    if os.environ.get("PRE_AQUECER", "1") == "1":
+        threading.Thread(target=fontes.pre_aquecer, name="pre-aquecer", daemon=True).start()
+    yield
+
+
+app = FastAPI(title="Backtest B3", version=VERSAO, lifespan=_ciclo_de_vida)
 _pool = ThreadPoolExecutor(max_workers=4)
 
 
@@ -83,7 +93,7 @@ def _tentar_preco(ticker: str) -> pd.Series | None:
         raise HTTPException(502, f"Falha ao consultar dados de {ticker}: {exc}") from exc
 
 
-def _tentar_comparativo(chave: str) -> pd.Series | None:
+def _tentar_comparativo(chave: str):
     try:
         return fontes.comparativo(chave)
     except Exception:
@@ -202,10 +212,10 @@ def backtest(pedido: PedidoBacktest):
     for t, s in series.items():
         achados = qualidade.problemas(s, inicio, fim)
         if achados:
-            mais = f" e mais {len(achados) - 3}" if len(achados) > 3 else ""
+            mais = f" e mais {len(achados) - 2} trecho(s)" if len(achados) > 2 else ""
             avisos.append(
-                f"Dados suspeitos de {t} na fonte: {'; '.join(achados[:3])}{mais}. "
-                "O resultado pode estar distorcido."
+                f"Dados suspeitos de {t}: {'; '.join(achados[:2])}{mais}. Pode ser falta de "
+                "negócios (ativo pouco líquido na época) ou erro na fonte; o resultado pode estar distorcido."
             )
 
     try:
@@ -231,16 +241,17 @@ def backtest(pedido: PedidoBacktest):
     pedidos_cmp = [c for c in dict.fromkeys(pedido.comparativos) if c in fontes.COMPARATIVOS]
     chaves = list(dict.fromkeys(pedidos_cmp + ["CDI"]))
     brutos = dict(zip(chaves, _pool.map(_tentar_comparativo, chaves)))
-    cdi = brutos.get("CDI")
+    cdi = brutos["CDI"][0] if brutos.get("CDI") else None
     if cdi is None:
         avisos.append("Não foi possível obter o CDI; o índice de Sharpe não foi calculado.")
 
     for chave in pedidos_cmp:
-        nome, _, aprox = fontes.COMPARATIVOS[chave]
-        bruto = brutos.get(chave)
-        if bruto is None:
-            avisos.append(f"Não foi possível obter {nome}.")
+        if brutos.get(chave) is None:
+            avisos.append(f"Não foi possível obter {fontes.COMPARATIVOS[chave][0]}.")
             continue
+        bruto, nome, aprox, aviso_fonte = brutos[chave]
+        if aviso_fonte:
+            avisos.append(aviso_fonte)
         alinhado = bruto.reindex(bruto.index.union(carteira.index)).ffill()
         alinhado = alinhado.reindex(carteira.index).loc[bruto.index.min():].dropna()
         if len(alinhado) < 2:
