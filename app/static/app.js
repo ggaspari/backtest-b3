@@ -26,16 +26,18 @@ function carregar() {
 }
 function salvar() { localStorage.setItem(CHAVE_LS, JSON.stringify(estado)); }
 
-async function api(caminho, corpo, segundos = 90) {
+async function api(caminho, corpo, segundos = 90, metodo = null) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), segundos * 1000);
   let r;
   try {
-    r = await fetch(caminho, { signal: ctl.signal, ...(corpo ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) } : {}) });
+    const opcoes = { signal: ctl.signal, method: metodo || (corpo ? "POST" : "GET") };
+    if (corpo) { opcoes.headers = { "Content-Type": "application/json" }; opcoes.body = JSON.stringify(corpo); }
+    r = await fetch(caminho, opcoes);
   } catch (e) {
     throw new Error(e.name === "AbortError" ? "tempo esgotado; tente de novo" : "sem conexão com o servidor");
   } finally { clearTimeout(timer); }
-  const dados = await r.json().catch(() => ({}));
+  const dados = r.status === 204 ? {} : await r.json().catch(() => ({}));
   if (!r.ok) {
     const d = dados.detail;
     throw new Error(typeof d === "string" ? d : Array.isArray(d) ? d.map((e) => e.msg).join("; ") : `Erro ${r.status}`);
@@ -131,6 +133,99 @@ function aplicarModo() {
   $("th-entrada").textContent = estado.modo === "peso" ? "Peso (%)" : "Aporte (R$)";
   document.querySelector(`input[name=modo][value=${estado.modo}]`).checked = true;
   desenharAtivos();
+}
+
+// ------------------------------------------------------------------ carteiras salvas
+const numOuNulo = (x) => { const n = parseFloat(x); return Number.isFinite(n) ? n : null; };
+
+function coletarConfig() {
+  const inicio = $("inicio").value, fim = $("fim").value;
+  return {
+    modo: estado.modo,
+    ativos: estado.ativos.filter((a) => a.ticker).map((a) => ({ ticker: a.ticker, peso: numOuNulo(a.peso), valor: numOuNulo(a.valor) })),
+    valor_inicial: numOuNulo($("valor-inicial").value),
+    rebalanceamento: estado.rebal,
+    comparar_sem_rebalanceamento: $("comparar-bh").checked,
+    comparativos: estado.comparativos,
+    // período igual à janela máxima não é gravado: a carteira acompanha os dados novos
+    inicio: inicio && (!janelaMax || inicio !== janelaMax.inicio) ? inicio : null,
+    fim: fim && (!janelaMax || fim !== janelaMax.fim) ? fim : null,
+  };
+}
+
+function aplicarConfig(d) {
+  estado.modo = d.modo;
+  estado.ativos = d.ativos.map((a) => ({ ticker: a.ticker, peso: a.peso ?? "", valor: a.valor ?? "" }));
+  $("valor-inicial").value = d.valor_inicial ?? "";
+  $("comparar-bh").checked = !!d.comparar_sem_rebalanceamento;
+  $("rebal").value = d.rebalanceamento;
+  $("rebal").dispatchEvent(new Event("change"));
+  document.querySelectorAll("#comparativos input").forEach((i) => { i.checked = d.comparativos.includes(i.value); });
+  $("comparativos").dispatchEvent(new Event("change"));
+  $("inicio").value = d.inicio || "";
+  $("fim").value = d.fim || "";
+  salvar(); aplicarModo(); atualizarJanela();
+}
+
+function aviso(texto) {
+  const el = $("msg-salva");
+  el.textContent = texto;
+  clearTimeout(aviso.t);
+  aviso.t = setTimeout(() => { el.textContent = ""; }, 5000);
+}
+
+async function carregarSalvas() {
+  const lista = await api("/api/carteiras");
+  const sel = $("sel-salva");
+  sel.innerHTML = '<option value="">— nova (não salva) —</option>' +
+    lista.map((c) => `<option value="${c.id}">${escapar(c.nome)}</option>`).join("");
+  if (!lista.some((c) => c.id === estado.salvaId)) estado.salvaId = null;
+  sel.value = estado.salvaId ?? "";
+  $("bt-excluir").disabled = estado.salvaId == null;
+  salvar();
+}
+
+const nomeAtual = () => estado.salvaId != null ? $("sel-salva").selectedOptions[0].textContent : "";
+
+async function salvarComo() {
+  const nome = prompt("Nome da carteira:", nomeAtual() ? `${nomeAtual()} (cópia)` : "");
+  if (!nome || !nome.trim()) return;
+  try {
+    const c = await api("/api/carteiras", { nome, dados: coletarConfig() });
+    estado.salvaId = c.id;
+    await carregarSalvas();
+    aviso(`"${c.nome}" salva.`);
+  } catch (e) { aviso(e.message); }
+}
+
+async function salvarAtual() {
+  if (estado.salvaId == null) return salvarComo();
+  try {
+    const c = await api(`/api/carteiras/${estado.salvaId}`, { nome: nomeAtual(), dados: coletarConfig() }, 30, "PUT");
+    aviso(`"${c.nome}" atualizada.`);
+  } catch (e) { aviso(e.message); }
+}
+
+async function excluirAtual() {
+  if (estado.salvaId == null) return;
+  const nome = nomeAtual();
+  if (!confirm(`Excluir a carteira "${nome}"? Isso vale para todos que usam o app.`)) return;
+  try {
+    await api(`/api/carteiras/${estado.salvaId}`, null, 30, "DELETE");
+    estado.salvaId = null;
+    await carregarSalvas();
+    aviso(`"${nome}" excluída. A carteira continua na tela; salve de novo se quiser.`);
+  } catch (e) { aviso(e.message); }
+}
+
+async function importarArquivo(arquivo) {
+  try {
+    const obj = JSON.parse(await arquivo.text());
+    const r = await api("/api/carteiras/importar", { carteiras: obj.carteiras || obj });
+    await carregarSalvas();
+    const ren = r.renomeadas.length ? ` (${r.renomeadas.length} renomeada(s) por nome repetido)` : "";
+    aviso(`${r.importadas} carteira(s) importada(s)${ren}.`);
+  } catch (e) { aviso(e instanceof SyntaxError ? "Arquivo inválido: não é um JSON." : e.message); }
 }
 
 // ------------------------------------------------------------------ simulação
@@ -328,8 +423,24 @@ async function iniciar() {
   addEventListener("resize", () => { if ((window.innerWidth < 640) !== (larguraAnterior < 640)) desenharGrafico(); larguraAnterior = window.innerWidth; });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => ultimoResultado && mostrarResultado(ultimoResultado, false));
 
+  $("sel-salva").addEventListener("change", async (ev) => {
+    const id = ev.target.value ? Number(ev.target.value) : null;
+    estado.salvaId = id;
+    $("bt-excluir").disabled = id == null;
+    salvar();
+    if (id == null) return;
+    try { const c = await api(`/api/carteiras/${id}`); aplicarConfig(c.dados); aviso(`"${c.nome}" aberta.`); }
+    catch (e) { aviso(e.message); }
+  });
+  $("bt-salvar").addEventListener("click", salvarAtual);
+  $("bt-salvar-como").addEventListener("click", salvarComo);
+  $("bt-excluir").addEventListener("click", excluirAtual);
+  $("bt-importar").addEventListener("click", () => $("arq-importar").click());
+  $("arq-importar").addEventListener("change", (ev) => { if (ev.target.files[0]) importarArquivo(ev.target.files[0]); ev.target.value = ""; });
+
   aplicarModo();
   atualizarJanela();
+  carregarSalvas().catch((e) => aviso("Não foi possível carregar as carteiras salvas: " + e.message));
 }
 
 iniciar().catch((e) => { $("erro").textContent = "Falha ao iniciar: " + e.message; });

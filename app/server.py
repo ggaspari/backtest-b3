@@ -9,9 +9,11 @@ from typing import Literal
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
+import carteiras as salvas
 import metricas
 import motor
 import qualidade
@@ -277,6 +279,60 @@ def backtest(pedido: PedidoBacktest):
         ],
         "avisos": avisos,
     }
+
+
+# ---------------------------------------------------------------- carteiras salvas
+class PedidoImportar(BaseModel):
+    carteiras: list[salvas.Carteira] = Field(max_length=500)
+
+
+@app.get("/api/carteiras")
+def listar_carteiras():
+    return salvas.listar()
+
+
+@app.get("/api/carteiras/exportar")
+def exportar_carteiras():
+    nome = f"carteiras-backtest-b3-{pd.Timestamp.today():%Y-%m-%d}.json"
+    return JSONResponse(salvas.exportar(), headers={"Content-Disposition": f'attachment; filename="{nome}"'})
+
+
+@app.post("/api/carteiras/importar")
+def importar_carteiras(pedido: PedidoImportar):
+    return salvas.importar(pedido.carteiras)
+
+
+@app.get("/api/carteiras/{id_}")
+def obter_carteira(id_: int):
+    c = salvas.obter(id_)
+    if c is None:
+        raise HTTPException(404, "Carteira não encontrada")
+    return c
+
+
+@app.post("/api/carteiras", status_code=201)
+def criar_carteira(c: salvas.Carteira):
+    try:
+        return salvas.criar(c)
+    except salvas.NomeEmUso as exc:
+        raise HTTPException(409, f'Já existe uma carteira chamada "{c.nome}"') from exc
+
+
+@app.put("/api/carteiras/{id_}")
+def atualizar_carteira(id_: int, c: salvas.Carteira):
+    try:
+        nova = salvas.atualizar(id_, c)
+    except salvas.NomeEmUso as exc:
+        raise HTTPException(409, f'Já existe uma carteira chamada "{c.nome}"') from exc
+    if nova is None:
+        raise HTTPException(404, "Carteira não encontrada")
+    return nova
+
+
+@app.delete("/api/carteiras/{id_}", status_code=204)
+def excluir_carteira(id_: int):
+    if not salvas.excluir(id_):
+        raise HTTPException(404, "Carteira não encontrada")
 
 
 app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="static")

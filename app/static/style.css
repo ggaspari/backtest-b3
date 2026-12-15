@@ -135,3 +135,13 @@ button.remover { background: none; border: 0; color: var(--text-muted); font-siz
 .mensal td.claro { color: #fff; }
 .mensal .col-ano { width: 4.5em; font-weight: 600; }
 .mensal th:first-child, .mensal td:first-child { position: sticky; left: 0; background: var(--surface-1); z-index: 1; }
+
+/* carteiras salvas */
+.salvas { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 0 12px; border-bottom: 1px solid var(--border); margin-bottom: 8px; }
+.salvas select { max-width: 16em; }
+.salvas .acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.salvas a.leve { color: var(--accent); text-decoration: none; padding: 4px 6px; font-size: .95rem; }
+.salvas .divisor { width: 1px; height: 1.2em; background: var(--border); margin: 0 6px; }
+button.leve.perigo { color: var(--erro); }
+button.leve:disabled { opacity: .4; cursor: default; }
+#msg-salva { margin: 0; }

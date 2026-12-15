@@ -9,6 +9,8 @@ Backtest de carteiras de ações e FIIs da B3 com interface web.
 - **Métricas**: retorno total, ao ano, volatilidade, Sharpe (sobre o CDI) e drawdown máximo.
 - **Drawdown**: painel abaixo do gráfico com a queda desde o último pico em cada data (o zoom vale para os dois).
 - **Retornos mensais**: mapa de calor ano × mês, com o total de cada ano, para a carteira ou qualquer comparativo.
+- **Carteiras salvas no servidor**: salvar, abrir, renomear (salvar como) e excluir, com exportação e
+  importação em JSON. O app é monousuário: todos que acessam veem a mesma lista.
 
 ## Fontes e premissas
 
@@ -22,7 +24,10 @@ Backtest de carteiras de ações e FIIs da B3 com interface web.
 - Frações de ação permitidas, sem custos de corretagem nem impostos.
 - Um comparativo que começa depois da carteira não encurta o backtest: a linha dele começa
   na data em que passa a existir, partindo do valor da carteira naquele dia.
-- As séries ficam em cache SQLite (`DATA_DIR`) por 12 horas.
+- As séries ficam em cache SQLite (`DATA_DIR/cache.sqlite`) por 12 horas. As carteiras salvas ficam
+  em outro arquivo (`DATA_DIR/carteiras.sqlite`), então dá para apagar o cache sem perder as carteiras.
+- Carteira salva com o período igual à janela máxima não grava datas: ao abrir depois, ela usa
+  a janela atualizada com os dados novos.
 
 ## Exemplo
 
@@ -131,7 +136,7 @@ A cada push na `main`, o GitHub Actions publica `ghcr.io/ggaspari/backtest-b3:la
 3. Para atualizar, abra as configurações do app e salve sem mudar nada: o container é
    recriado e baixa a imagem nova (`pull_policy: always`).
 
-O cache fica em `/DATA/AppData/backtest-b3/data`. O container inicia como root só para
+O cache e as carteiras salvas ficam em `/DATA/AppData/backtest-b3/data` (para backup, basta copiar `carteiras.sqlite` ou usar o botão Exportar). O container inicia como root só para
 passar essa pasta para `PUID:PGID` (padrão 1000:1000) e então roda o servidor sem privilégios.
 
 ## API
@@ -139,3 +144,7 @@ passar essa pasta para `PUID:PGID` (padrão 1000:1000) e então roda o servidor 
 - `GET /api/validar?ticker=PETR4`: o ticker existe? Desde quando tem dados?
 - `POST /api/janela` `{"tickers": [...]}`: janela máxima em comum e o ativo que a limita.
 - `POST /api/backtest`: simulação completa (veja `PedidoBacktest` em `app/server.py`).
+- `GET /api/carteiras` (lista), `GET/PUT/DELETE /api/carteiras/{id}`, `POST /api/carteiras`
+  `{"nome": "...", "dados": {...}}`: carteiras salvas (veja `DadosCarteira` em `app/carteiras.py`).
+- `GET /api/carteiras/exportar` e `POST /api/carteiras/importar`: backup em JSON. Na importação,
+  nome repetido ganha sufixo " (2)" em vez de sobrescrever.

@@ -25,6 +25,22 @@
         </div>
       </div>
 
+      <div class="salvas">
+        <label class="campo inline">Carteiras salvas
+          <select id="sel-salva"><option value="">— nova (não salva) —</option></select>
+        </label>
+        <div class="acoes">
+          <button type="button" id="bt-salvar" class="leve">Salvar</button>
+          <button type="button" id="bt-salvar-como" class="leve">Salvar como…</button>
+          <button type="button" id="bt-excluir" class="leve perigo">Excluir</button>
+          <span class="divisor" aria-hidden="true"></span>
+          <a id="bt-exportar" class="leve" href="/api/carteiras/exportar" download>Exportar</a>
+          <button type="button" id="bt-importar" class="leve">Importar</button>
+          <input type="file" id="arq-importar" accept=".json,application/json" hidden>
+        </div>
+        <span id="msg-salva" class="nota" role="status"></span>
+      </div>
+
       <table class="ativos">
         <thead>
           <tr>

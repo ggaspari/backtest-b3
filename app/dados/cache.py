@@ -21,12 +21,13 @@ VALIDADE_PADRAO = 12 * 3600  # segundos
 _lock = threading.Lock()
 
 
-_arquivo: Path | None = None
+_pasta: Path | None = None
 
 
-def _caminho() -> Path:
-    global _arquivo
-    if _arquivo is None:
+def pasta_dados() -> Path:
+    """Pasta de dados gravável (DATA_DIR, ou uma temporária se não houver permissão)."""
+    global _pasta
+    if _pasta is None:
         pasta = Path(os.environ.get("DATA_DIR", Path(__file__).resolve().parents[2] / "data"))
         try:
             pasta.mkdir(parents=True, exist_ok=True)
@@ -37,9 +38,13 @@ def _caminho() -> Path:
             # sem permissão de escrita (ex.: pasta montada como root): cache temporário
             pasta = Path(tempfile.gettempdir()) / "backtest-b3"
             pasta.mkdir(parents=True, exist_ok=True)
-            logging.getLogger(__name__).warning("DATA_DIR sem escrita; cache em %s", pasta)
-        _arquivo = pasta / "cache.sqlite"
-    return _arquivo
+            logging.getLogger(__name__).warning("DATA_DIR sem escrita; usando %s", pasta)
+        _pasta = pasta
+    return _pasta
+
+
+def _caminho() -> Path:
+    return pasta_dados() / "cache.sqlite"
 
 
 def _conectar() -> sqlite3.Connection:
