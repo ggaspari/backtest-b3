@@ -37,8 +37,8 @@ services:
       volumes:
         - container: /data
           description:
-            en_us: Price cache (SQLite)
-            pt_br: Cache de cotações (SQLite)
+            en_us: Price cache and saved portfolios (SQLite)
+            pt_br: Cache de cotações e carteiras salvas (SQLite)
 
 
 x-casaos:
@@ -60,12 +60,14 @@ x-casaos:
   description:
     en_us: >-
       Enter tickers and weights (or amounts in BRL), pick a rebalancing policy and
-      compare the portfolio's cumulative return with Ibovespa, CDI, IPCA, IFIX, IDIV
-      and SMLL, with volatility, Sharpe ratio and max drawdown.
+      compare the portfolio's cumulative return with Ibovespa, CDI, IPCA and the official
+      B3 indices IFIX, IDIV and SMLL. Includes drawdown chart, volatility, Sharpe ratio,
+      monthly returns heatmap, correlation matrix and saved portfolios.
     pt_br: >-
       Informe tickers e pesos (ou aportes em R$), escolha o rebalanceamento e compare
-      a rentabilidade acumulada da carteira com Ibovespa, CDI, IPCA, IFIX, IDIV e SMLL,
-      com volatilidade, índice de Sharpe e queda máxima.
+      a rentabilidade acumulada da carteira com Ibovespa, CDI, IPCA e os índices oficiais
+      da B3 IFIX, IDIV e SMLL. Inclui gráfico de drawdown, volatilidade, índice de Sharpe,
+      mapa de retornos mensais, matriz de correlação e carteiras salvas.
   port_map: "8086"
   scheme: http
   index: /
