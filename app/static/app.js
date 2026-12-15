@@ -26,8 +26,15 @@ function carregar() {
 }
 function salvar() { localStorage.setItem(CHAVE_LS, JSON.stringify(estado)); }
 
-async function api(caminho, corpo) {
-  const r = await fetch(caminho, corpo ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) } : {});
+async function api(caminho, corpo, segundos = 90) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), segundos * 1000);
+  let r;
+  try {
+    r = await fetch(caminho, { signal: ctl.signal, ...(corpo ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) } : {}) });
+  } catch (e) {
+    throw new Error(e.name === "AbortError" ? "tempo esgotado; tente de novo" : "sem conexão com o servidor");
+  } finally { clearTimeout(timer); }
   const dados = await r.json().catch(() => ({}));
   if (!r.ok) {
     const d = dados.detail;
@@ -95,7 +102,8 @@ function mostrarValidacao(ticker, tr) {
   if (!v) return validarTicker(ticker, tr);
   const st = tr.querySelector(".status");
   st.className = "status " + (v.ok ? "ok" : "falha");
-  st.textContent = v.ok ? `desde ${fmtData(v.inicio)}` : (v.erro || "sem dados");
+  st.textContent = v.ok ? `desde ${v.inicio.slice(5, 7)}/${v.inicio.slice(0, 4)}` : (v.erro || "sem dados");
+  st.title = v.ok ? `dados de ${fmtData(v.inicio)} a ${fmtData(v.fim)}` : "";
 }
 
 let timerJanela;
@@ -144,7 +152,7 @@ async function rodar() {
   const bt = $("bt-rodar");
   bt.disabled = true; bt.textContent = "Calculando…";
   try {
-    ultimoResultado = await api("/api/backtest", pedido);
+    ultimoResultado = await api("/api/backtest", pedido, 240);
     mostrarResultado(ultimoResultado);
   } catch (e) { $("erro").textContent = e.message; }
   finally { bt.disabled = false; bt.textContent = "Rodar backtest"; }
@@ -159,7 +167,7 @@ function mostrarResultado(r, rolar = true) {
 
   $("tb-metricas").innerHTML = r.metricas.map((m) => `
     <tr>
-      <td><span class="chip" style="background:${corDe(m.id)}"></span>${escapar(m.nome)}</td>
+      <td title="${fmtData(m.inicio)} – ${fmtData(m.fim)}"><span class="chip" style="background:${corDe(m.id)}"></span>${escapar(m.nome)}</td>
       <td>${fmtData(m.inicio)} – ${fmtData(m.fim)}</td>
       <td class="num">${fmtPct(m.retorno_total)}</td>
       <td class="num">${fmtPct(m.cagr, 2)}</td>
@@ -186,7 +194,9 @@ function desenharGrafico() {
   const transformar = (v) => emReais ? v : log ? v / v0 * 100 : (v / v0 - 1) * 100;
   const rotuloY = emReais ? "Valor (R$)" : log ? "Base 100 (escala log)" : "Rentabilidade acumulada (%)";
   const hoverFmt = emReais ? "R$ %{y:,.2f}" : log ? "%{y:.1f}" : "%{y:+.1f}%";
-  const poucas = r.series.length <= 4;
+  const estreito = window.innerWidth < 640;
+  // rótulos diretos só em tela larga; no celular a legenda basta
+  const poucas = r.series.length <= 4 && !estreito;
 
   const traces = r.series.map((s) => ({
     x: s.datas, y: s.valores.map(transformar), name: s.nome, type: "scatter", mode: "lines",
@@ -204,7 +214,7 @@ function desenharGrafico() {
   const layout = {
     paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
     font: { family: "system-ui, sans-serif", color: texto, size: 12 },
-    margin: { l: 64, r: poucas ? 170 : 16, t: 8, b: 40 },
+    margin: { l: estreito ? 48 : 64, r: poucas ? 170 : 12, t: 8, b: 40 },
     hovermode: "x unified",
     hoverlabel: { bgcolor: cssVar("--surface-1"), bordercolor: cssVar("--border"), font: { color: cssVar("--text-primary") } },
     legend: { orientation: "h", y: -0.18, x: 0 },
@@ -223,13 +233,13 @@ function desenharGrafico() {
       },
     },
     yaxis: {
-      title: { text: rotuloY }, gridcolor: grade, zerolinecolor: cssVar("--text-muted"), type: log ? "log" : "linear",
+      title: { text: estreito ? "" : rotuloY }, gridcolor: grade, zerolinecolor: cssVar("--text-muted"), type: log ? "log" : "linear",
       ticksuffix: !emReais && !log ? "%" : "", tickformat: emReais ? ",.0f" : undefined,
     },
     separators: ",.",
     annotations: anotacoes,
   };
-  Plotly.react("grafico", traces, layout, { responsive: true, displaylogo: false, locale: "pt-BR",
+  Plotly.react("grafico", traces, layout, { responsive: true, displaylogo: false, locale: "pt-BR", displayModeBar: !estreito,
     modeBarButtonsToRemove: ["lasso2d", "select2d", "autoScale2d"] });
 }
 
@@ -267,6 +277,8 @@ async function iniciar() {
   $("bt-rodar").addEventListener("click", rodar);
   document.querySelectorAll("input[name=unidade]").forEach((r) => r.addEventListener("change", desenharGrafico));
   $("log").addEventListener("change", desenharGrafico);
+  let larguraAnterior = window.innerWidth;
+  addEventListener("resize", () => { if ((window.innerWidth < 640) !== (larguraAnterior < 640)) desenharGrafico(); larguraAnterior = window.innerWidth; });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => ultimoResultado && mostrarResultado(ultimoResultado, false));
 
   aplicarModo();

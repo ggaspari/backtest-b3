@@ -96,3 +96,23 @@ button.remover { background: none; border: 0; color: var(--text-muted); font-siz
 
 .modo-peso .so-valor, .modo-valor .so-peso { display: none; }
 .sem-reais .col-reais, .sem-reais #lb-reais { display: none; }
+
+/* celular */
+@media (max-width: 640px) {
+  .viz-root { padding: 0 8px 24px; }
+  .card { padding: 12px; }
+  th, td { padding: 6px 4px; }
+  .ativos { table-layout: fixed; }
+  .ativos th:nth-child(1) { width: 32%; }
+  .ativos th:nth-child(2) { width: 26%; }
+  .modo-valor .ativos th:nth-child(3) { width: 18%; }
+  .ativos th:last-child { width: 2em; }
+  .ativos input[type=text], .ativos input[type=number] { width: 100%; min-width: 0; }
+  .status { font-size: .75rem; }
+  .ativos tfoot td { white-space: normal; }
+  .controles { flex-wrap: wrap; }
+  #grafico { height: 380px; }
+  .metricas th:nth-child(2), .metricas td:nth-child(2) { display: none; }  /* período: aparece no título da linha */
+  .metricas { font-size: .85rem; }
+  .metricas td:first-child { white-space: normal; }
+}

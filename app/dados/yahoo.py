@@ -1,14 +1,33 @@
-"""Cotações ajustadas (proventos e desdobramentos) via Yahoo Finance."""
+"""Cotações ajustadas (proventos e desdobramentos) via Yahoo Finance.
+
+Cada download roda num processo separado com limite de tempo: o yfinance mantém
+uma sessão única com trava global, e uma chamada presa pendurava todas as
+seguintes até reiniciar o container. Num subprocesso, a chamada presa é morta
+e o servidor segue respondendo.
+"""
 from __future__ import annotations
 
+import json
 import logging
+import os
+import subprocess
+import sys
+import threading
+from pathlib import Path
 
 import pandas as pd
 
-logging.getLogger("yfinance").setLevel(logging.CRITICAL)
+log = logging.getLogger(__name__)
+
+TEMPO_LIMITE = int(os.environ.get("YAHOO_TIMEOUT", "45"))  # segundos por download
+_simultaneos = threading.BoundedSemaphore(int(os.environ.get("YAHOO_PARALELO", "3")))
 
 
 class TickerSemDados(Exception):
+    pass
+
+
+class FalhaYahoo(Exception):
     pass
 
 
@@ -20,9 +39,36 @@ def simbolo_yahoo(ticker: str) -> str:
 
 
 def baixar(simbolo: str) -> pd.Series:
+    with _simultaneos:
+        try:
+            r = subprocess.run(
+                [sys.executable, "-m", "dados.yahoo_worker", simbolo],
+                cwd=Path(__file__).resolve().parents[1],
+                capture_output=True,
+                text=True,
+                timeout=TEMPO_LIMITE,
+            )
+        except subprocess.TimeoutExpired as exc:
+            log.warning("Yahoo não respondeu em %ss para %s", TEMPO_LIMITE, simbolo)
+            raise FalhaYahoo(f"o Yahoo Finance não respondeu em {TEMPO_LIMITE}s") from exc
+    if r.returncode == 3:
+        raise TickerSemDados(simbolo)
+    if r.returncode != 0:
+        log.warning("falha no download de %s: %s", simbolo, r.stderr.strip()[-500:])
+        raise FalhaYahoo(r.stderr.strip().splitlines()[-1] if r.stderr.strip() else "erro desconhecido")
+    obj = json.loads(r.stdout)
+    serie = pd.Series(obj["v"], index=pd.DatetimeIndex(obj["d"]), dtype=float)
+    if serie.empty:
+        raise TickerSemDados(simbolo)
+    return serie
+
+
+def baixar_direto(simbolo: str) -> pd.Series:
+    """Download no próprio processo (usado pelo worker)."""
+    logging.getLogger("yfinance").setLevel(logging.CRITICAL)
     import yfinance as yf
 
-    hist = yf.Ticker(simbolo).history(period="max", auto_adjust=True, actions=False)
+    hist = yf.Ticker(simbolo).history(period="max", auto_adjust=True, actions=False, timeout=20)
     if hist is None or hist.empty or "Close" not in hist:
         raise TickerSemDados(simbolo)
     serie = hist["Close"].dropna()

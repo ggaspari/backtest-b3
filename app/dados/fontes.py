@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import time
 
 import pandas as pd
 
@@ -43,9 +44,19 @@ def normalizar_ticker(ticker: str) -> str:
     return ticker.strip().upper().removesuffix(".SA")
 
 
+_sem_dados: dict[str, float] = {}  # ticker -> quando foi visto sem dados
+VALIDADE_SEM_DADOS = 3600
+
+
 def preco(ticker: str) -> pd.Series:
     t = normalizar_ticker(ticker)
-    return _obter(f"yahoo:{t}", lambda: yahoo.baixar(yahoo.simbolo_yahoo(t)))
+    if time.time() - _sem_dados.get(t, 0) < VALIDADE_SEM_DADOS:
+        raise TickerSemDados(t)  # evita repetir a espera de ~20s do Yahoo para ticker inexistente
+    try:
+        return _obter(f"yahoo:{t}", lambda: yahoo.baixar(yahoo.simbolo_yahoo(t)))
+    except TickerSemDados:
+        _sem_dados[t] = time.time()
+        raise
 
 
 def comparativo(chave: str) -> pd.Series:

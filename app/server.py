@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, field_validator
 import metricas
 import motor
 from dados import fontes
-from dados.yahoo import TickerSemDados
+from dados.yahoo import FalhaYahoo, TickerSemDados
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("backtest")
@@ -73,6 +73,8 @@ def _tentar_preco(ticker: str) -> pd.Series | None:
         return fontes.preco(ticker)
     except TickerSemDados:
         return None
+    except FalhaYahoo as exc:
+        raise HTTPException(504, f"Falha ao consultar {ticker}: {exc}. Tente de novo.") from exc
     except Exception as exc:  # falha de rede etc.
         log.exception("erro ao baixar %s", ticker)
         raise HTTPException(502, f"Falha ao consultar dados de {ticker}: {exc}") from exc
