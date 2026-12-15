@@ -69,3 +69,18 @@ def retornos_mensais(valores: pd.Series) -> list[dict]:
         linhas[ano]["total"] = float(ultimo / anterior - 1)
         anterior = ultimo
     return [linhas[a] for a in sorted(linhas)]
+
+
+def correlacao(series: dict[str, pd.Series], minimo: int = 60) -> dict:
+    """Matriz de correlação dos retornos diários (pares calculados nas datas em comum).
+
+    Pares com menos de `minimo` retornos em comum ficam como None.
+    """
+    rets = pd.DataFrame({k: v.pct_change() for k, v in series.items()}).iloc[1:]
+    m = rets.corr(min_periods=minimo)
+    nomes = list(series)
+    return {
+        "nomes": nomes,
+        "matriz": [[_limpo(m.loc[a, b]) for b in nomes] for a in nomes],
+        "dias": int(rets.dropna(how="all").shape[0]),
+    }

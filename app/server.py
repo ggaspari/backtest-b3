@@ -245,6 +245,7 @@ def backtest(pedido: PedidoBacktest):
     if cdi is None:
         avisos.append("Não foi possível obter o CDI; o índice de Sharpe não foi calculado.")
 
+    para_correlacao: dict[str, tuple[str, pd.Series]] = {}
     for chave in pedidos_cmp:
         if brutos.get(chave) is None:
             avisos.append(f"Não foi possível obter {fontes.COMPARATIVOS[chave][0]}.")
@@ -264,6 +265,8 @@ def backtest(pedido: PedidoBacktest):
             avisos.append(f"{nome} só tem dados a partir de {_data(base_data)}; a linha começa nessa data.")
         resultado_series.append({"id": chave, "nome": nome, "tipo": "comparativo",
                                  "aproximado": aprox, **_pontos(rebased)})
+        if chave not in ("CDI", "IPCA"):  # quase sem variação: correlação sem sentido
+            para_correlacao[chave] = (nome, alinhado)
         curvas[chave] = (nome, rebased)
 
     # 5. métricas
@@ -273,6 +276,10 @@ def backtest(pedido: PedidoBacktest):
         m = metricas.calcular(serie, None if id_ in ("CDI", "IPCA") else cdi)
         tabela.append({"id": id_, "nome": nome, **m})
     mensais = {id_: metricas.retornos_mensais(serie) for id_, (_, serie) in curvas.items()}
+    corr = metricas.correlacao(
+        {t: precos[t] for t in pesos} | {n: s for n, s in para_correlacao.values()}
+    )
+    corr["ativos"] = list(pesos)
 
     return {
         "janela": {
@@ -285,6 +292,7 @@ def backtest(pedido: PedidoBacktest):
         "series": resultado_series,
         "metricas": tabela,
         "mensais": mensais,
+        "correlacao": corr,
         "pesos": [
             {"ticker": t, "inicial": pesos[t], "final": pesos_finais[t]} for t in pesos
         ],

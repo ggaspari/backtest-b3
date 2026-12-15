@@ -139,3 +139,14 @@ def test_comparativo_com_reserva_aparece_marcado(cliente):
     smll = next(x for x in d["series"] if x["id"] == "SMLL")
     assert smll["nome"] == "SMLL ≈ SMAL11" and smll["aproximado"] is True
     assert any("SMLL oficial" in a for a in d["avisos"])
+
+
+def test_correlacao_no_backtest(cliente):
+    d = cliente.post("/api/backtest", json={
+        "ativos": [{"ticker": "PETR4", "peso": 50}, {"ticker": "VALE3", "peso": 50}],
+        "comparativos": ["IBOV", "CDI"],
+    }).json()
+    c = d["correlacao"]
+    assert c["ativos"] == ["PETR4", "VALE3"]
+    assert c["nomes"] == ["PETR4", "VALE3", "Ibovespa"]  # CDI fica de fora
+    assert len(c["matriz"]) == 3 and c["matriz"][0][0] == pytest.approx(1)

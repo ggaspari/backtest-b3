@@ -145,3 +145,14 @@ button.remover { background: none; border: 0; color: var(--text-muted); font-siz
 button.leve.perigo { color: var(--erro); }
 button.leve:disabled { opacity: .4; cursor: default; }
 #msg-salva { margin: 0; }
+
+/* matriz de correlação (mesma escala divergente: −1 vermelho, 0 cinza, +1 azul) */
+.corr { width: auto; border-collapse: separate; border-spacing: 2px; }
+.corr th, .corr td { text-align: center; font-variant-numeric: tabular-nums; font-size: .85rem; padding: 8px 10px; border: 0; min-width: 4.5em; }
+.corr thead th { font-weight: 600; color: var(--text-secondary); vertical-align: bottom; }
+.corr tbody th { text-align: left; font-weight: 600; color: var(--text-secondary); white-space: nowrap; position: sticky; left: 0; background: var(--surface-1); }
+.corr td { border-radius: 4px; }
+.corr td.claro { color: #fff; }
+.corr td.diag { color: var(--text-muted); background: transparent; }
+.corr td.vazio { color: var(--text-muted); }
+@media (max-width: 640px) { .corr th, .corr td { padding: 6px 4px; font-size: .75rem; min-width: 3.4em; } }

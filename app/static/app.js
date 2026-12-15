@@ -282,6 +282,7 @@ function mostrarResultado(r, rolar = true) {
     .map((x) => `<option value="${x.id}">${escapar(x.nome)}</option>`).join("");
   if ([...sel.options].some((o) => o.value === anterior)) sel.value = anterior;
   desenharMensal();
+  desenharCorrelacao();
 
   desenharGrafico();
   if (rolar) $("resultado").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -384,6 +385,35 @@ function desenharMensal() {
   $("nota-mensal").textContent = r ? `O primeiro mês e o primeiro ano começam em ${fmtData(r.periodo.inicio)}; o último mês vai até ${fmtData(r.periodo.fim)}. Cor mais forte = mês mais distante de zero (satura em ±8% ao mês e ±30% ao ano).` : "";
 }
 
+function desenharCorrelacao() {
+  const r = ultimoResultado;
+  const c = r && r.correlacao;
+  if (!c) return;
+  const incluir = $("corr-cmp").checked;
+  const idx = c.nomes.map((n, i) => i).filter((i) => incluir || c.ativos.includes(c.nomes[i]));
+  const tab = $("tab-corr");
+  if (idx.length < 2) {
+    tab.hidden = true;
+    $("nota-corr").textContent = c.ativos.length < 2
+      ? "A carteira tem um só ativo. Marque \"incluir comparativos\" ou acrescente ativos para ver a correlação."
+      : "";
+    return;
+  }
+  tab.hidden = false;
+  const nome = (i) => escapar(c.nomes[i]);
+  $("th-corr").innerHTML = `<tr><th></th>${idx.map((j) => `<th>${nome(j)}</th>`).join("")}</tr>`;
+  $("tb-corr").innerHTML = idx.map((i) => `<tr><th>${nome(i)}</th>${idx.map((j) => {
+    const v = c.matriz[i][j];
+    if (i === j) return `<td class="diag">1,00</td>`;
+    if (v == null) return `<td class="vazio" title="poucos dias em comum">—</td>`;
+    const cor = corRetorno(v, 1);
+    return `<td class="${cor.claro ? "claro" : ""}" style="background:${cor.fundo}" title="${nome(i)} × ${nome(j)}">${fmtNum(v)}</td>`;
+  }).join("")}</tr>`).join("");
+  $("nota-corr").textContent = `Correlação dos retornos diários de ${fmtData(r.periodo.inicio)} a ${fmtData(r.periodo.fim)}. ` +
+    "+1: andam juntos; 0: sem relação; −1: andam em sentidos opostos. Quanto menor a correlação entre os ativos, maior o efeito da diversificação. " +
+    "CDI e IPCA ficam de fora porque quase não variam.";
+}
+
 function escapar(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 
 // ------------------------------------------------------------------ início
@@ -419,6 +449,7 @@ async function iniciar() {
   document.querySelectorAll("input[name=unidade]").forEach((r) => r.addEventListener("change", desenharGrafico));
   $("log").addEventListener("change", desenharGrafico);
   $("sel-mensal").addEventListener("change", desenharMensal);
+  $("corr-cmp").addEventListener("change", desenharCorrelacao);
   let larguraAnterior = window.innerWidth;
   addEventListener("resize", () => { if ((window.innerWidth < 640) !== (larguraAnterior < 640)) desenharGrafico(); larguraAnterior = window.innerWidth; });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => ultimoResultado && mostrarResultado(ultimoResultado, false));

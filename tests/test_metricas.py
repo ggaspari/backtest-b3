@@ -46,3 +46,21 @@ def test_retornos_mensais():
     import numpy as np
     meses = [m for l in linhas for m in l["meses"] if m is not None]
     assert np.prod([1 + m for m in meses]) == pytest.approx(119.79 / 100)
+
+
+def test_correlacao():
+    import numpy as np
+    rng = np.random.default_rng(7)
+    idx = pd.date_range("2022-01-03", periods=300, freq="B")
+    r = rng.normal(0, 0.01, 300)
+    a = pd.Series(100 * np.cumprod(1 + r), index=idx)
+    b = pd.Series(50 * np.cumprod(1 + r), index=idx)            # mesmos retornos: +1
+    c = pd.Series(80 * np.cumprod(1 - r), index=idx)            # retornos opostos: perto de -1
+    d = pd.Series(10 * np.cumprod(1 + r[:30]), index=idx[:30])  # poucos dias em comum
+    res = metricas.correlacao({"A": a, "B": b, "C": c, "D": d})
+    m = dict(zip(res["nomes"], res["matriz"]))
+    assert m["A"][0] == pytest.approx(1)
+    assert m["A"][1] == pytest.approx(1)
+    assert m["A"][2] == pytest.approx(-1, abs=0.01)
+    assert m["A"][3] is None  # menos de 60 retornos em comum
+    assert res["matriz"][1][2] == res["matriz"][2][1]  # simétrica

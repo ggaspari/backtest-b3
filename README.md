@@ -10,6 +10,7 @@ Backtest de carteiras de ações e FIIs da B3 com interface web.
 - **Métricas**: retorno total, ao ano, volatilidade, Sharpe (sobre o CDI) e drawdown máximo.
 - **Drawdown**: painel abaixo do gráfico com a queda desde o último pico em cada data (o zoom vale para os dois).
 - **Retornos mensais**: mapa de calor ano × mês, com o total de cada ano, para a carteira ou qualquer comparativo.
+- **Correlação entre ativos**: matriz dos retornos diários no período, opcionalmente com os comparativos.
 - **Carteiras salvas no servidor**: salvar, abrir, renomear (salvar como) e excluir, com exportação e
   importação em JSON. O app é monousuário: todos que acessam veem a mesma lista.
 
@@ -52,7 +53,7 @@ O exemplo usaria o B5P211, mas no Yahoo Finance o preço dele fica congelado de 
 
 ![Entrada da carteira de exemplo (simulação)](docs/img/entrada.png)
 
-**2. Resultado.** Rentabilidade acumulada, drawdown, métricas, retornos mensais e alocação inicial e final (simulação).
+**2. Resultado.** Rentabilidade acumulada, drawdown, métricas, retornos mensais, correlação entre os ativos e alocação inicial e final (simulação).
 
 ![Resultado do backtest da carteira de exemplo (simulação)](docs/img/resultado.png)
 
