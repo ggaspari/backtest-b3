@@ -1,3 +1,6 @@
+import os
+from pathlib import Path
+
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
@@ -90,3 +93,30 @@ def test_inicio_antes_da_janela_e_ajustado(cliente):
     }).json()
     assert d["periodo"]["inicio"] == "2021-01-04"
     assert any("NOVA3" in a for a in d["avisos"])
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() != 0, reason="precisa rodar como root")
+def test_reduzir_privilegios_entrega_pasta_de_dados():
+    import shutil
+    import subprocess
+    import sys
+    import tempfile
+
+    base = Path(tempfile.mkdtemp(dir="/tmp"))  # o tmp_path do pytest não é acessível por outro usuário
+    base.chmod(0o755)
+    pasta = base / "data"
+    pasta.mkdir()
+    (pasta / "cache.sqlite").write_text("x")
+    codigo = (
+        "import os, server; server.reduzir_privilegios(); "
+        "open(os.path.join(os.environ['DATA_DIR'], 'novo'), 'w').write('ok'); "
+        "print(os.getuid(), os.getgid())"
+    )
+    env = {**os.environ, "DATA_DIR": str(pasta), "PUID": "1000", "PGID": "1000"}
+    r = subprocess.run([sys.executable, "-c", codigo], cwd=Path(server.__file__).parent,
+                       env=env, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.split() == ["1000", "1000"]
+    for p in (pasta, pasta / "cache.sqlite", pasta / "novo"):
+        assert (p.stat().st_uid, p.stat().st_gid) == (1000, 1000)
+    shutil.rmtree(base)

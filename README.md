@@ -34,7 +34,7 @@ cd app && ../.venv/bin/python server.py      # http://localhost:8000
 
 ```bash
 docker build -t backtest-b3 .
-docker run --rm -p 8000:8000 -v backtest-b3-data:/data backtest-b3
+docker run --rm -p 8000:8000 -v "$PWD/data:/data" backtest-b3
 ```
 
 ## Instalando no CasaOS
@@ -47,6 +47,9 @@ A cada push na `main`, o GitHub Actions publica `ghcr.io/ggaspari/backtest-b3:la
 2. No CasaOS: **+** → **Install a customized app** → **Import**, cole
    [`casaos/docker-compose.yml`](casaos/docker-compose.yml) e confirme.
 3. Acesse `http://<ip-do-casaos>:8086`.
+
+O cache fica em `/DATA/AppData/backtest-b3/data`. O container inicia como root só para
+passar essa pasta para `PUID:PGID` (padrão 1000:1000) e então roda o servidor sem privilégios.
 
 ## API
 

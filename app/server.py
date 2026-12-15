@@ -266,7 +266,27 @@ def backtest(pedido: PedidoBacktest):
 app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="static")
 
 
+def reduzir_privilegios() -> None:
+    """Se o processo começou como root (padrão no CasaOS), entrega a pasta de dados
+    ao usuário PUID:PGID e passa a rodar como ele."""
+    if not hasattr(os, "geteuid") or os.geteuid() != 0:
+        return
+    uid = int(os.environ.get("PUID", "1000"))
+    gid = int(os.environ.get("PGID", "1000"))
+    if uid == 0:
+        return
+    pasta = Path(os.environ.get("DATA_DIR", "/data"))
+    pasta.mkdir(parents=True, exist_ok=True)
+    for caminho in [pasta, *pasta.rglob("*")]:
+        os.chown(caminho, uid, gid)
+    os.setgroups([])
+    os.setgid(gid)
+    os.setuid(uid)
+    log.info("rodando como %s:%s", uid, gid)
+
+
 if __name__ == "__main__":
     import uvicorn
 
+    reduzir_privilegios()
     uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8000")))
