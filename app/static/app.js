@@ -101,9 +101,10 @@ function mostrarValidacao(ticker, tr) {
   const v = validacoes[ticker];
   if (!v) return validarTicker(ticker, tr);
   const st = tr.querySelector(".status");
-  st.className = "status " + (v.ok ? "ok" : "falha");
-  st.textContent = v.ok ? `desde ${v.inicio.slice(5, 7)}/${v.inicio.slice(0, 4)}` : (v.erro || "sem dados");
-  st.title = v.ok ? `dados de ${fmtData(v.inicio)} a ${fmtData(v.fim)}` : "";
+  const alertas = (v.ok && v.alertas) || [];
+  st.className = "status " + (!v.ok ? "falha" : alertas.length ? "alerta" : "ok");
+  st.textContent = v.ok ? `desde ${v.inicio.slice(5, 7)}/${v.inicio.slice(0, 4)}${alertas.length ? " · dados suspeitos" : ""}` : (v.erro || "sem dados");
+  st.title = v.ok ? [`dados de ${fmtData(v.inicio)} a ${fmtData(v.fim)}`, ...alertas].join("\n") : "";
 }
 
 let timerJanela;

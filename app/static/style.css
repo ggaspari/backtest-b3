@@ -83,6 +83,8 @@ button.remover { background: none; border: 0; color: var(--text-muted); font-siz
 .status { font-size: .8rem; color: var(--text-secondary); }
 .status.ok::before { content: "✓ "; color: var(--series-6); }
 .status.falha { color: var(--erro); }
+.status.alerta::before { content: "⚠ "; }
+.status.alerta { color: var(--text-primary); }
 .status.falha::before { content: "✗ "; }
 .erro { color: var(--erro); min-height: 1.2em; margin: 8px 0 0; }
 .ruim { color: var(--erro); }

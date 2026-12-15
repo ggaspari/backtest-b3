@@ -25,15 +25,18 @@ Backtest de carteiras de ações e FIIs da B3 com interface web.
 ## Exemplo
 
 > ⚠️ **Cálculos apenas simulados**, feitos com dados históricos e as premissas acima
-> (sem custos, impostos nem lotes). Não são recomendação de investimento, e rentabilidade
-> passada não garante rentabilidade futura.
+> (sem custos, impostos nem lotes). Não são recomendação de compra ou venda de nenhum
+> ativo, e rentabilidade passada não garante rentabilidade futura.
 
-Carteira de exemplo com 25% em cada ativo: **VALE3**, **KLBN11**, **IVVB11** e **LFTS11**,
-rebalanceamento trimestral, R$ 10.000 iniciais, comparada com Ibovespa, CDI e IPCA.
-Dados até 15/12/2026. O exemplo original pedia VALE5, mas as preferenciais da Vale foram
-convertidas em ordinárias em 2017, então entrou a VALE3.
+Carteira de exemplo com **60% IB5M11** (ETF de títulos públicos atrelados ao IPCA, índice
+IMA-B 5) e **40% IVVB11** (ETF de S&P 500), rebalanceamento trimestral, R$ 10.000 iniciais,
+comparada com Ibovespa, CDI e IPCA. Dados de 23/09/2019 a 15/12/2026.
 
-**1. Montando a carteira.** A janela começa em 08/11/2022, limitada pelo LFTS11, o ativo mais novo.
+O exemplo usaria o B5P211, mas no Yahoo Finance o preço dele fica congelado de 03/2022 a
+01/2026, o que distorce o resultado (o app agora avisa quando encontra dados assim, veja
+[Qualidade dos dados](#qualidade-dos-dados)). Por isso entrou o IB5M11, da mesma família de índice.
+
+**1. Montando a carteira.** A janela começa em 23/09/2019, limitada pelo IB5M11, o ativo mais novo.
 
 ![Entrada da carteira de exemplo (simulação)](docs/img/entrada.png)
 
@@ -48,6 +51,19 @@ convertidas em ordinárias em 2017, então entrou a VALE3.
 **4. No celular** (simulação).
 
 <img src="docs/img/celular.png" alt="Resultado da carteira de exemplo no celular (simulação)" width="320">
+
+## Qualidade dos dados
+
+O Yahoo Finance às vezes devolve séries com defeito. Um caso conhecido: alguns ETFs de renda
+fixa (B5P211, IMAB11) têm o preço congelado por anos e depois um salto. O app verifica cada
+ativo e avisa quando encontra:
+
+- preço idêntico por **15 pregões ou mais** seguidos;
+- variação de **mais de 25%** em um único dia.
+
+O aviso aparece como "⚠ dados suspeitos" ao lado do ticker (passe o mouse para ver os trechos)
+e no topo do resultado do backtest. Ele não corrige nada: indica que o resultado pode estar
+distorcido e que vale trocar por um ativo equivalente.
 
 ## Rodando localmente
 

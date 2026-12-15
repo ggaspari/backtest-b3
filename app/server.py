@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, field_validator
 
 import metricas
 import motor
+import qualidade
 from dados import fontes
 from dados.yahoo import FalhaYahoo, TickerSemDados
 
@@ -124,6 +125,7 @@ def validar(ticker: str):
     return {
         "ok": True,
         "ticker": t,
+        "alertas": qualidade.problemas(serie),
         "inicio": _data(serie.index.min()),
         "fim": _data(serie.index.max()),
         "ultimo_preco": round(float(serie.iloc[-1]), 2),
@@ -194,6 +196,15 @@ def backtest(pedido: PedidoBacktest):
     for t, s in series.items():
         if (hoje - s.index.max()).days > DIAS_DEFASAGEM:
             avisos.append(f"{t} não tem cotação desde {_data(s.index.max())} (deslistado ou ticker trocado?).")
+
+    for t, s in series.items():
+        achados = qualidade.problemas(s, inicio, fim)
+        if achados:
+            mais = f" e mais {len(achados) - 3}" if len(achados) > 3 else ""
+            avisos.append(
+                f"Dados suspeitos de {t} na fonte: {'; '.join(achados[:3])}{mais}. "
+                "O resultado pode estar distorcido."
+            )
 
     try:
         precos = motor.alinhar(series, inicio, fim)
