@@ -193,7 +193,6 @@ function desenharGrafico() {
   // em escala log, % não funciona (valores negativos); usa o valor da carteira (R$ ou base 100)
   const transformar = (v) => emReais ? v : log ? v / v0 * 100 : (v / v0 - 1) * 100;
   const rotuloY = emReais ? "Valor (R$)" : log ? "Base 100 (escala log)" : "Rentabilidade acumulada (%)";
-  const hoverFmt = emReais ? "R$ %{y:,.2f}" : log ? "%{y:.1f}" : "%{y:+.1f}%";
   const estreito = window.innerWidth < 640;
   // rótulos diretos só em tela larga; no celular a legenda basta
   const poucas = r.series.length <= 4 && !estreito;
@@ -201,7 +200,6 @@ function desenharGrafico() {
   const traces = r.series.map((s) => ({
     x: s.datas, y: s.valores.map(transformar), name: s.nome, type: "scatter", mode: "lines",
     line: { color: corDe(s.id), width: s.tipo === "carteira" && s.id === "carteira" ? 2.5 : 2, dash: TRACO[s.id] || "solid" },
-    hovertemplate: `${hoverFmt}<extra>${escapar(s.nome)}</extra>`,
   }));
   // rótulos diretos no fim das linhas (até 4 séries; a legenda continua presente)
   const anotacoes = poucas ? r.series.map((s) => ({
@@ -216,10 +214,10 @@ function desenharGrafico() {
     font: { family: "system-ui, sans-serif", color: texto, size: 12 },
     margin: { l: estreito ? 48 : 64, r: poucas ? 170 : 12, t: 8, b: 40 },
     hovermode: "x unified",
-    hoverlabel: { bgcolor: cssVar("--surface-1"), bordercolor: cssVar("--border"), font: { color: cssVar("--text-primary") } },
+    hoverlabel: { namelength: -1, bgcolor: cssVar("--surface-1"), bordercolor: cssVar("--border"), font: { color: cssVar("--text-primary") } },
     legend: { orientation: "h", y: -0.18, x: 0 },
     xaxis: {
-      range: [r.periodo.inicio, r.periodo.fim], autorange: false,
+      range: [r.periodo.inicio, r.periodo.fim], autorange: false, hoverformat: "%d/%m/%Y",
       gridcolor: grade, linecolor: grade, showspikes: true, spikemode: "across", spikethickness: 1, spikecolor: texto, spikedash: "dot",
       rangeselector: {
         x: 0, y: 1.02, bgcolor: cssVar("--surface-0"), activecolor: cssVar("--accent"), font: { color: texto },
@@ -235,6 +233,8 @@ function desenharGrafico() {
     yaxis: {
       title: { text: estreito ? "" : rotuloY }, gridcolor: grade, zerolinecolor: cssVar("--text-muted"), type: log ? "log" : "linear",
       ticksuffix: !emReais && !log ? "%" : "", tickformat: emReais ? ",.0f" : undefined,
+      tickprefix: emReais ? "R$ " : "",
+      hoverformat: emReais ? ",.2f" : ".1f",  // o Plotly não aceita "+" no formato: mostraria o número bruto
     },
     separators: ",.",
     annotations: anotacoes,
