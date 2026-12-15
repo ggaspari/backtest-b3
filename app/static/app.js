@@ -181,6 +181,13 @@ function mostrarResultado(r, rolar = true) {
   $("tb-pesos").innerHTML = r.pesos.map((p) => `
     <tr><td>${p.ticker}</td><td class="num">${fmtPct(p.inicial)}</td><td class="num">${fmtPct(p.final)}</td></tr>`).join("");
 
+  const sel = $("sel-mensal");
+  const anterior = sel.value;
+  sel.innerHTML = r.series.filter((x) => r.mensais[x.id]?.length)
+    .map((x) => `<option value="${x.id}">${escapar(x.nome)}</option>`).join("");
+  if ([...sel.options].some((o) => o.value === anterior)) sel.value = anterior;
+  desenharMensal();
+
   desenharGrafico();
   if (rolar) $("resultado").scrollIntoView({ behavior: "smooth", block: "start" });
 }
@@ -199,9 +206,19 @@ function desenharGrafico() {
   const poucas = r.series.length <= 4 && !estreito;
 
   const traces = r.series.map((s) => ({
-    x: s.datas, y: s.valores.map(transformar), name: s.nome, type: "scatter", mode: "lines",
+    x: s.datas, y: s.valores.map(transformar), name: s.nome, type: "scatter", mode: "lines", legendgroup: s.id,
     line: { color: corDe(s.id), width: s.tipo === "carteira" && s.id === "carteira" ? 2.5 : 2, dash: TRACO[s.id] || "solid" },
   }));
+  // painel de drawdown: queda desde o último pico (CDI e IPCA quase não caem; ficam de fora)
+  for (const s of r.series) {
+    if (s.id === "CDI" || s.id === "IPCA") continue;
+    let pico = -Infinity;
+    const dd = s.valores.map((v) => { pico = Math.max(pico, v); return (v / pico - 1) * 100; });
+    traces.push({
+      x: s.datas, y: dd, name: s.nome, type: "scatter", mode: "lines", legendgroup: s.id, showlegend: false,
+      xaxis: "x", yaxis: "y2", line: { color: corDe(s.id), width: 1.5, dash: TRACO[s.id] || "solid" },
+    });
+  }
   // rótulos diretos no fim das linhas (até 4 séries; a legenda continua presente)
   const anotacoes = poucas ? r.series.map((s) => ({
     x: s.datas.at(-1), y: transformar(s.valores.at(-1)), xanchor: "left", yanchor: "middle",
@@ -216,9 +233,9 @@ function desenharGrafico() {
     margin: { l: estreito ? 48 : 64, r: poucas ? 170 : 12, t: 8, b: 40 },
     hovermode: "x unified",
     hoverlabel: { namelength: -1, bgcolor: cssVar("--surface-1"), bordercolor: cssVar("--border"), font: { color: cssVar("--text-primary") } },
-    legend: { orientation: "h", y: -0.18, x: 0 },
+    legend: { orientation: "h", y: -0.06, x: 0, yanchor: "top" },
     xaxis: {
-      range: [r.periodo.inicio, r.periodo.fim], autorange: false, hoverformat: "%d/%m/%Y",
+      range: [r.periodo.inicio, r.periodo.fim], autorange: false, hoverformat: "%d/%m/%Y", anchor: "y2",
       gridcolor: grade, linecolor: grade, showspikes: true, spikemode: "across", spikethickness: 1, spikecolor: texto, spikedash: "dot",
       rangeselector: {
         x: 0, y: 1.02, bgcolor: cssVar("--surface-0"), activecolor: cssVar("--accent"), font: { color: texto },
@@ -231,17 +248,45 @@ function desenharGrafico() {
         ],
       },
     },
+    yaxis2: {
+      domain: [0, 0.26], title: { text: estreito ? "" : "Drawdown (%)" }, gridcolor: grade,
+      zerolinecolor: cssVar("--text-muted"), ticksuffix: "%", hoverformat: ".1f", rangemode: "tozero",
+    },
     yaxis: {
+      domain: [0.34, 1],
       title: { text: estreito ? "" : rotuloY }, gridcolor: grade, zerolinecolor: cssVar("--text-muted"), type: log ? "log" : "linear",
       ticksuffix: !emReais && !log ? "%" : "", tickformat: emReais ? ",.0f" : undefined,
       tickprefix: emReais ? "R$ " : "",
       hoverformat: emReais ? ",.2f" : ".1f",  // o Plotly não aceita "+" no formato: mostraria o número bruto
     },
     separators: ",.",
-    annotations: anotacoes,
+    annotations: [...anotacoes, {
+      xref: "paper", yref: "paper", x: 0, y: 0.285, xanchor: "left", yanchor: "bottom", showarrow: false,
+      text: "Drawdown: queda desde o último pico", font: { size: 12, color: texto },
+    }],
   };
   Plotly.react("grafico", traces, layout, { responsive: true, displaylogo: false, locale: "pt-BR", displayModeBar: !estreito,
     modeBarButtonsToRemove: ["lasso2d", "select2d", "autoScale2d"] });
+}
+
+function corRetorno(r, limite) {
+  // mistura do neutro até o polo, proporcional ao tamanho do retorno (satura no limite)
+  const t = Math.min(Math.abs(r) / limite, 1);
+  const polo = r < 0 ? "var(--div-neg)" : "var(--div-pos)";
+  return { fundo: `color-mix(in oklab, ${polo} ${Math.round(t * 100)}%, var(--div-mid))`, claro: t > 0.8 };
+}
+
+function desenharMensal() {
+  const r = ultimoResultado;
+  const id = $("sel-mensal").value;
+  const linhas = (r && r.mensais[id]) || [];
+  const celula = (v, limite, extra = "") => {
+    if (v == null) return `<td class="vazio ${extra}">·</td>`;
+    const c = corRetorno(v, limite);
+    return `<td class="${c.claro ? "claro" : ""} ${extra}" style="background:${c.fundo}">${fmtPct(v)}</td>`;
+  };
+  $("tb-mensal").innerHTML = linhas.map((l) => `<tr><td>${l.ano}</td>${l.meses.map((m) => celula(m, 0.08)).join("")}${celula(l.total, 0.3, "col-ano")}</tr>`).join("");
+  $("nota-mensal").textContent = r ? `O primeiro mês e o primeiro ano começam em ${fmtData(r.periodo.inicio)}; o último mês vai até ${fmtData(r.periodo.fim)}. Cor mais forte = mês mais distante de zero (satura em ±8% ao mês e ±30% ao ano).` : "";
 }
 
 function escapar(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
@@ -278,6 +323,7 @@ async function iniciar() {
   $("bt-rodar").addEventListener("click", rodar);
   document.querySelectorAll("input[name=unidade]").forEach((r) => r.addEventListener("change", desenharGrafico));
   $("log").addEventListener("change", desenharGrafico);
+  $("sel-mensal").addEventListener("change", desenharMensal);
   let larguraAnterior = window.innerWidth;
   addEventListener("resize", () => { if ((window.innerWidth < 640) !== (larguraAnterior < 640)) desenharGrafico(); larguraAnterior = window.innerWidth; });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => ultimoResultado && mostrarResultado(ultimoResultado, false));

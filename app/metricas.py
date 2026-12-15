@@ -45,3 +45,27 @@ def calcular(valores: pd.Series, indice_rf: pd.Series | None = None) -> dict:
 
 def _limpo(x):
     return None if x is None or not np.isfinite(x) else float(x)
+
+
+def retornos_mensais(valores: pd.Series) -> list[dict]:
+    """Retorno de cada mês e de cada ano.
+
+    O primeiro mês (e o primeiro ano) é parcial: conta a partir do primeiro dia da série.
+    Retorna [{"ano": 2024, "meses": [12 valores ou None], "total": float}, ...].
+    """
+    v = valores.dropna()
+    if len(v) < 2:
+        return []
+    fim_mes = v.groupby([v.index.year, v.index.month]).last()
+    base = pd.concat([pd.Series([v.iloc[0]]), fim_mes.reset_index(drop=True)]).reset_index(drop=True)
+    rets = (base.iloc[1:].values / base.iloc[:-1].values) - 1
+    linhas: dict[int, dict] = {}
+    for (ano, mes), r in zip(fim_mes.index, rets):
+        linha = linhas.setdefault(ano, {"ano": int(ano), "meses": [None] * 12})
+        linha["meses"][mes - 1] = float(r)
+    fim_ano = v.groupby(v.index.year).last()
+    anterior = v.iloc[0]
+    for ano, ultimo in fim_ano.items():
+        linhas[ano]["total"] = float(ultimo / anterior - 1)
+        anterior = ultimo
+    return [linhas[a] for a in sorted(linhas)]

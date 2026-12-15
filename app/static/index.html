@@ -97,14 +97,27 @@
           <thead>
             <tr>
               <th></th><th>Período</th><th class="num">Retorno total</th><th class="num">Ao ano</th>
-              <th class="num">Volatilidade a.a.</th><th class="num">Sharpe</th><th class="num">Queda máx.</th>
+              <th class="num">Volatilidade a.a.</th><th class="num">Sharpe</th><th class="num">Drawdown máx.</th>
               <th class="num col-reais">Valor final</th>
             </tr>
           </thead>
           <tbody id="tb-metricas"></tbody>
         </table>
       </div>
-      <p class="nota">Sharpe = excesso de retorno sobre o CDI ÷ volatilidade, anualizados (252 pregões). Queda máxima = maior perda de um pico até um fundo.</p>
+      <p class="nota">Sharpe = excesso de retorno sobre o CDI ÷ volatilidade, anualizados (252 pregões). Drawdown = queda desde o último pico; o máximo é a maior delas no período.</p>
+
+      <div class="linha-titulo sub-titulo">
+        <h3>Retornos mensais</h3>
+        <label class="campo inline">Série <select id="sel-mensal"></select></label>
+      </div>
+      <div class="rolagem">
+        <table class="mensal">
+          <thead><tr><th>Ano</th><th>Jan</th><th>Fev</th><th>Mar</th><th>Abr</th><th>Mai</th><th>Jun</th>
+            <th>Jul</th><th>Ago</th><th>Set</th><th>Out</th><th>Nov</th><th>Dez</th><th class="col-ano">Ano</th></tr></thead>
+          <tbody id="tb-mensal"></tbody>
+        </table>
+      </div>
+      <p class="nota" id="nota-mensal"></p>
 
       <h3>Alocação</h3>
       <table class="pesos">

@@ -6,7 +6,9 @@ Backtest de carteiras de ações e FIIs da B3 com interface web.
 - **Janela automática**: o início é limitado pelo ativo com histórico mais curto, e a tela mostra qual é ele.
 - **Rebalanceamento**: comprar e segurar, mensal, trimestral, semestral ou anual (dá para ver as duas curvas juntas).
 - **Comparativos**: Ibovespa, CDI, IPCA e, de forma aproximada pelos ETFs, IFIX (XFIX11), IDIV (DIVO11) e SMLL (SMAL11).
-- **Métricas**: retorno total, ao ano, volatilidade, Sharpe (sobre o CDI) e queda máxima.
+- **Métricas**: retorno total, ao ano, volatilidade, Sharpe (sobre o CDI) e drawdown máximo.
+- **Drawdown**: painel abaixo do gráfico com a queda desde o último pico em cada data (o zoom vale para os dois).
+- **Retornos mensais**: mapa de calor ano × mês, com o total de cada ano, para a carteira ou qualquer comparativo.
 
 ## Fontes e premissas
 
@@ -40,7 +42,7 @@ O exemplo usaria o B5P211, mas no Yahoo Finance o preço dele fica congelado de 
 
 ![Entrada da carteira de exemplo (simulação)](docs/img/entrada.png)
 
-**2. Resultado.** Rentabilidade acumulada, métricas e alocação inicial e final (simulação).
+**2. Resultado.** Rentabilidade acumulada, drawdown, métricas, retornos mensais e alocação inicial e final (simulação).
 
 ![Resultado do backtest da carteira de exemplo (simulação)](docs/img/resultado.png)
 

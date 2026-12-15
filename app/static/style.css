@@ -1,5 +1,6 @@
 .viz-root {
   color-scheme: light;
+  --div-neg: #e34948; --div-mid: #f0efec; --div-pos: #2a78d6;
   --surface-0: #f3f3f1;
   --surface-1: #fcfcfb;
   --text-primary: #0b0b0b;
@@ -16,6 +17,7 @@
 @media (prefers-color-scheme: dark) {
   .viz-root {
     color-scheme: dark;
+    --div-neg: #e66767; --div-mid: #383835; --div-pos: #3987e5;
     --surface-0: #121211;
     --surface-1: #1a1a19;
     --text-primary: #f0efec;
@@ -92,7 +94,7 @@ button.remover { background: none; border: 0; color: var(--text-muted); font-siz
 .avisos { margin: 0 0 8px; padding: 0; list-style: none; }
 .avisos li { background: var(--aviso-bg); border-radius: 6px; padding: 6px 10px; margin: 4px 0; font-size: .85rem; }
 .avisos li::before { content: "⚠ "; }
-#grafico { width: 100%; height: 480px; }
+#grafico { width: 100%; height: 640px; }
 .metricas td:nth-child(-n+2) { white-space: nowrap; }
 .chip { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
 
@@ -113,8 +115,23 @@ button.remover { background: none; border: 0; color: var(--text-muted); font-siz
   .status { font-size: .75rem; }
   .ativos tfoot td { white-space: normal; }
   .controles { flex-wrap: wrap; }
-  #grafico { height: 380px; }
+  #grafico { height: 560px; }
+  .mensal { font-size: .75rem; }
+  .mensal td, .mensal th { padding: 4px 2px; }
   .metricas th:nth-child(2), .metricas td:nth-child(2) { display: none; }  /* período: aparece no título da linha */
   .metricas { font-size: .85rem; }
   .metricas td:first-child { white-space: normal; }
 }
+
+/* retornos mensais (mapa de calor divergente: vermelho < 0 < azul, cinza no zero) */
+.sub-titulo { margin-top: 24px; }
+.sub-titulo h3 { margin: 0; }
+.campo.inline { flex-direction: row; align-items: center; gap: 8px; margin: 0; }
+.mensal { table-layout: fixed; min-width: 640px; }
+.mensal th, .mensal td { text-align: center; font-variant-numeric: tabular-nums; font-size: .8rem; padding: 6px 2px; }
+.mensal th:first-child, .mensal td:first-child { text-align: left; width: 3.5em; font-weight: 600; }
+.mensal td { border: 2px solid var(--surface-1); border-radius: 4px; }
+.mensal td.vazio { color: var(--text-muted); }
+.mensal td.claro { color: #fff; }
+.mensal .col-ano { width: 4.5em; font-weight: 600; }
+.mensal th:first-child, .mensal td:first-child { position: sticky; left: 0; background: var(--surface-1); z-index: 1; }

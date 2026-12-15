@@ -259,6 +259,7 @@ def backtest(pedido: PedidoBacktest):
         # Sharpe não faz sentido para a própria taxa livre de risco nem para a inflação
         m = metricas.calcular(serie, None if id_ in ("CDI", "IPCA") else cdi)
         tabela.append({"id": id_, "nome": nome, **m})
+    mensais = {id_: metricas.retornos_mensais(serie) for id_, (_, serie) in curvas.items()}
 
     return {
         "janela": {
@@ -270,6 +271,7 @@ def backtest(pedido: PedidoBacktest):
         "tem_valor": tem_valor,
         "series": resultado_series,
         "metricas": tabela,
+        "mensais": mensais,
         "pesos": [
             {"ticker": t, "inicial": pesos[t], "final": pesos_finais[t]} for t in pesos
         ],

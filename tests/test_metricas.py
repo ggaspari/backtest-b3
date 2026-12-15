@@ -28,3 +28,21 @@ def test_drawdown_e_sharpe():
     vol = ret.std() * math.sqrt(252)
     assert m["volatilidade"] == pytest.approx(vol)
     assert m["sharpe"] == pytest.approx(ret.mean() * 252 / vol)
+
+
+def test_retornos_mensais():
+    idx = pd.to_datetime(["2023-11-15", "2023-11-30", "2023-12-29", "2024-01-31", "2024-02-15"])
+    valores = pd.Series([100, 110, 99, 108.9, 119.79], index=idx)
+    linhas = metricas.retornos_mensais(valores)
+    assert [l["ano"] for l in linhas] == [2023, 2024]
+    nov, dez = linhas[0]["meses"][10], linhas[0]["meses"][11]
+    assert nov == pytest.approx(0.10) and dez == pytest.approx(-0.10)
+    assert linhas[0]["meses"][:10] == [None] * 10
+    assert linhas[0]["total"] == pytest.approx(-0.01)          # 100 -> 99
+    assert linhas[1]["meses"][0] == pytest.approx(0.10)        # 99 -> 108,9
+    assert linhas[1]["meses"][1] == pytest.approx(0.10)        # mês corrente, parcial
+    assert linhas[1]["total"] == pytest.approx(119.79 / 99 - 1)
+    # o produto dos meses bate com o retorno total
+    import numpy as np
+    meses = [m for l in linhas for m in l["meses"] if m is not None]
+    assert np.prod([1 + m for m in meses]) == pytest.approx(119.79 / 100)
