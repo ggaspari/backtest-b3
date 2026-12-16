@@ -24,6 +24,9 @@ Backtest de carteiras de ações, FIIs e ETFs da B3, com interface web.
   (veja [Qualidade dos dados](#qualidade-dos-dados)).
 - **Carteiras salvas no servidor**: salvar, abrir, salvar como e excluir, com exportação e
   importação em JSON. O app é monousuário: todos que acessam veem a mesma lista.
+- **Comparação de carteiras**: de 2 a 5 carteiras (salvas ou a que está na tela) na mesma janela,
+  na base 100, com drawdown, métricas, retornos mensais, correlação entre as carteiras e a composição
+  de cada uma. Os comparativos (Ibovespa, CDI…) aparecem em cinza, como contexto.
 - Funciona no celular e acompanha o modo claro ou escuro do sistema.
 
 ## Fontes e premissas
@@ -45,6 +48,8 @@ Backtest de carteiras de ações, FIIs e ETFs da B3, com interface web.
   com 252 pregões). Não é calculado para o CDI nem para o IPCA.
 - A correlação usa os retornos diários nas datas em comum de cada par; pares com menos de
   60 pregões em comum ficam sem valor. CDI e IPCA ficam de fora, porque quase não variam.
+- Na comparação, a janela é a comum a todas as carteiras (a tela avisa qual carteira a limitou),
+  todas começam na base 100 e cada uma mantém o próprio rebalanceamento.
 
 **Dados e cache**
 
@@ -90,6 +95,14 @@ entre os ativos e alocação inicial e final (simulação).
 
 <img src="docs/img/celular.png" alt="Resultado da carteira de exemplo no celular (simulação)" width="320">
 
+**5. Comparando carteiras.** A carteira do exemplo ao lado de duas outras carteiras ilustrativas
+("Ações BR": VALE3, ITUB4 e PETR4 com rebalanceamento anual; "Dividendos": ITSA4 e TAEE11 sem
+rebalanceamento), comparadas com Ibovespa e CDI (simulação).
+
+![Escolha das carteiras para comparar (simulação)](docs/img/comparar-escolha.png)
+
+![Resultado da comparação de carteiras (simulação)](docs/img/comparar-resultado.png)
+
 ## Qualidade dos dados
 
 O Yahoo Finance às vezes devolve séries com defeito. Um caso conhecido: alguns ETFs de renda
@@ -97,7 +110,12 @@ fixa (B5P211, IMAB11) têm o preço congelado por anos e depois um salto. O app 
 ativo da carteira e avisa quando encontra:
 
 - preço idêntico por **15 pregões ou mais** seguidos;
-- variação de **mais de 25%** em um único dia.
+- **pico desfeito**: salto de mais de 25% seguido, no pregão seguinte, de outro de mais de 25% no
+  sentido oposto (a assinatura típica de erro na fonte);
+- variação isolada de **mais de 35%** em um único dia.
+
+Os limites foram escolhidos para não marcar crises reais: as quedas de 03/2020 (PETR4 −30% num dia,
+os dias de circuit breaker) e a de 26/10/2026 passam sem aviso.
 
 O aviso aparece como "⚠ dados suspeitos" ao lado do ticker (passe o mouse para ver os trechos)
 e no topo do resultado do backtest. Nem todo aviso é erro da fonte: ativos pouco negociados
@@ -185,6 +203,8 @@ O cache e as carteiras salvas ficam em `/DATA/AppData/backtest-b3/data`. Para ba
 - `GET /api/validar?ticker=PETR4`: se o ticker tem dados, desde quando e se há dados suspeitos.
 - `POST /api/janela` `{"tickers": [...]}`: janela máxima em comum e o ativo que a limita.
 - `POST /api/backtest`: simulação completa (veja `PedidoBacktest` em `app/server.py`).
+- `POST /api/comparar` `{"carteiras": [{"nome": "...", "ativos": [...], "rebalanceamento": "..."}, ...]}`:
+  de 2 a 5 carteiras na janela comum (veja `PedidoComparacao` em `app/server.py`).
 - `GET /api/carteiras` (lista), `POST /api/carteiras` `{"nome": "...", "dados": {...}}` e
   `GET`/`PUT`/`DELETE /api/carteiras/{id}`: carteiras salvas (veja `DadosCarteira` em
   `app/carteiras.py`).

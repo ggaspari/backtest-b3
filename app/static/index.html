@@ -93,9 +93,18 @@
       <p class="erro" id="erro" role="alert"></p>
     </section>
 
+    <section class="card" id="sec-comparar">
+      <h2>3. Comparar carteiras</h2>
+      <p class="nota">Escolha de 2 a 5 carteiras. Todas rodam na mesma janela (a comum a todas), na base 100,
+        com os comparativos e o período da seção 2. Cada carteira mantém o próprio rebalanceamento.</p>
+      <div id="lista-comparar" class="checks lista-comparar"></div>
+      <button type="button" id="bt-comparar" class="primario">Comparar</button>
+      <p class="erro" id="erro-comparar" role="alert"></p>
+    </section>
+
     <section class="card" id="resultado" hidden>
       <div class="linha-titulo">
-        <h2>Rentabilidade acumulada</h2>
+        <h2 id="titulo-resultado">Rentabilidade acumulada</h2>
         <div class="controles">
           <div class="seg" role="radiogroup" aria-label="Unidade">
             <label><input type="radio" name="unidade" value="pct" checked> %</label>
@@ -136,14 +145,20 @@
       <p class="nota" id="nota-mensal"></p>
 
       <div class="linha-titulo sub-titulo">
-        <h3>Correlação entre ativos</h3>
+        <h3 id="titulo-corr">Correlação entre ativos</h3>
         <label class="check"><input type="checkbox" id="corr-cmp"> incluir comparativos</label>
       </div>
       <div class="rolagem"><table class="corr" id="tab-corr"><thead id="th-corr"></thead><tbody id="tb-corr"></tbody></table></div>
       <p class="nota" id="nota-corr"></p>
 
-      <h3>Alocação</h3>
-      <table class="pesos">
+      <h3 class="so-comparacao">Composição</h3>
+      <table class="pesos so-comparacao">
+        <thead><tr><th>Carteira</th><th>Ativos e rebalanceamento</th></tr></thead>
+        <tbody id="tb-composicao"></tbody>
+      </table>
+
+      <h3 class="so-backtest">Alocação</h3>
+      <table class="pesos so-backtest">
         <thead><tr><th>Ativo</th><th class="num">Inicial</th><th class="num">Final</th></tr></thead>
         <tbody id="tb-pesos"></tbody>
       </table>

@@ -72,6 +72,11 @@ def _data(ts: pd.Timestamp) -> str:
     return ts.strftime("%Y-%m-%d")
 
 
+def _br(ts: pd.Timestamp) -> str:
+    """Data para mensagens ao usuário (dd/mm/aaaa)."""
+    return ts.strftime("%d/%m/%Y")
+
+
 def _carregar_precos(tickers: list[str]) -> dict[str, pd.Series]:
     unicos = list(dict.fromkeys(fontes.normalizar_ticker(t) for t in tickers))
     resultados = dict(zip(unicos, _pool.map(_tentar_preco, unicos)))
@@ -163,52 +168,49 @@ def janela(pedido: PedidoJanela):
     }
 
 
-@app.post("/api/backtest")
-def backtest(pedido: PedidoBacktest):
-    avisos: list[str] = []
-
-    # 1. carteira -> pesos e valor inicial
-    tickers = [a.ticker for a in pedido.ativos]
+def _pesos_da_carteira(c, prefixo: str = "") -> tuple[dict[str, float], float, bool]:
+    """Valida a carteira e devolve (pesos que somam 1, valor inicial, se há valor em R$)."""
+    tickers = [a.ticker for a in c.ativos]
     if len(set(tickers)) != len(tickers):
-        raise HTTPException(422, "Há tickers repetidos na carteira")
-    if pedido.modo == "valor":
-        if any(a.valor is None for a in pedido.ativos):
-            raise HTTPException(422, "Informe o aporte (R$) de todos os ativos")
+        raise HTTPException(422, f"{prefixo}Há tickers repetidos na carteira")
+    if c.modo == "valor":
+        if any(a.valor is None for a in c.ativos):
+            raise HTTPException(422, f"{prefixo}Informe o aporte (R$) de todos os ativos")
         try:
-            pesos, valor_inicial = motor.pesos_de_valores({a.ticker: a.valor for a in pedido.ativos})
+            pesos, valor_inicial = motor.pesos_de_valores({a.ticker: a.valor for a in c.ativos})
         except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
+            raise HTTPException(422, f"{prefixo}{exc}") from exc
         tem_valor = True
     else:
-        if any(a.peso is None or a.peso < 0 for a in pedido.ativos):
-            raise HTTPException(422, "Informe pesos não negativos para todos os ativos")
-        soma = sum(a.peso for a in pedido.ativos)
+        if any(a.peso is None or a.peso < 0 for a in c.ativos):
+            raise HTTPException(422, f"{prefixo}Informe pesos não negativos para todos os ativos")
+        soma = sum(a.peso for a in c.ativos)
         if abs(soma - 100) > 0.01:
-            raise HTTPException(422, f"Os pesos somam {soma:.2f}% (precisam somar 100%)")
-        pesos = {a.ticker: a.peso / 100 for a in pedido.ativos}
-        tem_valor = pedido.valor_inicial is not None
-        valor_inicial = pedido.valor_inicial or 100.0
+            raise HTTPException(422, f"{prefixo}Os pesos somam {soma:.2f}% (precisam somar 100%)")
+        pesos = {a.ticker: a.peso / 100 for a in c.ativos}
+        tem_valor = c.valor_inicial is not None
+        valor_inicial = c.valor_inicial or 100.0
     pesos = {t: w for t, w in pesos.items() if w > 0}
     if not pesos:
-        raise HTTPException(422, "A carteira não tem nenhum ativo com peso positivo")
+        raise HTTPException(422, f"{prefixo}A carteira não tem nenhum ativo com peso positivo")
+    return pesos, valor_inicial, tem_valor
 
-    # 2. dados e janela
-    series = _carregar_precos(list(pesos))
-    try:
-        jan = motor.calcular_janela(series)
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
+
+def _ajustar_periodo(pedido, jan: motor.Janela, avisos: list[str]) -> tuple[pd.Timestamp, pd.Timestamp]:
     inicio = max(pd.Timestamp(pedido.inicio), jan.inicio) if pedido.inicio else jan.inicio
     fim = min(pd.Timestamp(pedido.fim), jan.fim) if pedido.fim else jan.fim
     if pedido.inicio and pd.Timestamp(pedido.inicio) < jan.inicio:
         avisos.append(
-            f"Início ajustado para {_data(jan.inicio)}: {jan.limitante_inicio} não tem cotação antes disso."
+            f"Início ajustado para {_br(jan.inicio)}: {jan.limitante_inicio} não tem cotação antes disso."
         )
+    return inicio, fim
+
+
+def _avisos_de_dados(series: dict[str, pd.Series], inicio, fim, avisos: list[str]) -> None:
     hoje = pd.Timestamp.today().normalize()
     for t, s in series.items():
         if (hoje - s.index.max()).days > DIAS_DEFASAGEM:
-            avisos.append(f"{t} não tem cotação desde {_data(s.index.max())} (deslistado ou ticker trocado?).")
-
+            avisos.append(f"{t} não tem cotação desde {_br(s.index.max())} (deslistado ou ticker trocado?).")
     for t, s in series.items():
         achados = qualidade.problemas(s, inicio, fim)
         if achados:
@@ -218,28 +220,20 @@ def backtest(pedido: PedidoBacktest):
                 "negócios (ativo pouco líquido na época) ou erro na fonte; o resultado pode estar distorcido."
             )
 
+
+def _alinhar(series: dict[str, pd.Series], inicio, fim) -> pd.DataFrame:
     try:
-        precos = motor.alinhar(series, inicio, fim)
+        return motor.alinhar(series, inicio, fim)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
-    # 3. simulação
-    nome_rebal = motor.REBALANCEAMENTOS[pedido.rebalanceamento]
-    carteira, pesos_finais = motor.simular(precos, pesos, valor_inicial, pedido.rebalanceamento)
-    resultado_series = [{"id": "carteira", "nome": f"Carteira ({nome_rebal.lower()})",
-                         "tipo": "carteira", "aproximado": False, **_pontos(carteira)}]
-    curvas = {"carteira": (resultado_series[0]["nome"], carteira)}
 
-    if pedido.comparar_sem_rebalanceamento and pedido.rebalanceamento != "nenhum":
-        bh, _ = motor.simular(precos, pesos, valor_inicial, "nenhum")
-        nome = "Carteira (comprar e segurar)"
-        resultado_series.append({"id": "carteira_bh", "nome": nome, "tipo": "carteira",
-                                 "aproximado": False, **_pontos(bh)})
-        curvas["carteira_bh"] = (nome, bh)
-
-    # 4. comparativos (CDI é sempre carregado: é a taxa livre de risco do Sharpe)
-    pedidos_cmp = [c for c in dict.fromkeys(pedido.comparativos) if c in fontes.COMPARATIVOS]
-    chaves = list(dict.fromkeys(pedidos_cmp + ["CDI"]))
+def _adicionar_comparativos(pedidos, base: pd.Series, resultado_series: list, curvas: dict,
+                            avisos: list[str]):
+    """Baixa os comparativos e os alinha à curva-base (cada um parte do valor da base na
+    data em que passa a existir). Devolve (índice do CDI ou None, séries para a correlação)."""
+    pedidos_cmp = [c for c in dict.fromkeys(pedidos) if c in fontes.COMPARATIVOS]
+    chaves = list(dict.fromkeys(pedidos_cmp + ["CDI"]))  # CDI: taxa livre de risco do Sharpe
     brutos = dict(zip(chaves, _pool.map(_tentar_comparativo, chaves)))
     cdi = brutos["CDI"][0] if brutos.get("CDI") else None
     if cdi is None:
@@ -253,39 +247,76 @@ def backtest(pedido: PedidoBacktest):
         bruto, nome, aprox, aviso_fonte = brutos[chave]
         if aviso_fonte:
             avisos.append(aviso_fonte)
-        alinhado = bruto.reindex(bruto.index.union(carteira.index)).ffill()
-        alinhado = alinhado.reindex(carteira.index).loc[bruto.index.min():].dropna()
+        alinhado = bruto.reindex(bruto.index.union(base.index)).ffill()
+        alinhado = alinhado.reindex(base.index).loc[bruto.index.min():].dropna()
         if len(alinhado) < 2:
             avisos.append(f"{nome} não tem dados no período simulado.")
             continue
         base_data = alinhado.index[0]
-        # começa no valor da carteira na data em que o comparativo passa a existir
-        rebased = alinhado / alinhado.iloc[0] * carteira.loc[base_data]
-        if base_data > carteira.index[0]:
-            avisos.append(f"{nome} só tem dados a partir de {_data(base_data)}; a linha começa nessa data.")
+        rebased = alinhado / alinhado.iloc[0] * base.loc[base_data]
+        if base_data > base.index[0]:
+            avisos.append(f"{nome} só tem dados a partir de {_br(base_data)}; a linha começa nessa data.")
         resultado_series.append({"id": chave, "nome": nome, "tipo": "comparativo",
                                  "aproximado": aprox, **_pontos(rebased)})
         if chave not in ("CDI", "IPCA"):  # quase sem variação: correlação sem sentido
             para_correlacao[chave] = (nome, alinhado)
         curvas[chave] = (nome, rebased)
+    return cdi, para_correlacao
 
-    # 5. métricas
+
+def _tabelas(curvas: dict, cdi) -> tuple[list, dict]:
     tabela = []
     for id_, (nome, serie) in curvas.items():
         # Sharpe não faz sentido para a própria taxa livre de risco nem para a inflação
         m = metricas.calcular(serie, None if id_ in ("CDI", "IPCA") else cdi)
         tabela.append({"id": id_, "nome": nome, **m})
     mensais = {id_: metricas.retornos_mensais(serie) for id_, (_, serie) in curvas.items()}
+    return tabela, mensais
+
+
+def _janela_dict(jan: motor.Janela) -> dict:
+    return {"inicio": _data(jan.inicio), "fim": _data(jan.fim),
+            "limitante_inicio": jan.limitante_inicio, "limitante_fim": jan.limitante_fim}
+
+
+@app.post("/api/backtest")
+def backtest(pedido: PedidoBacktest):
+    avisos: list[str] = []
+    pesos, valor_inicial, tem_valor = _pesos_da_carteira(pedido)
+
+    series = _carregar_precos(list(pesos))
+    try:
+        jan = motor.calcular_janela(series)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    inicio, fim = _ajustar_periodo(pedido, jan, avisos)
+    _avisos_de_dados(series, inicio, fim, avisos)
+    precos = _alinhar(series, inicio, fim)
+
+    nome_rebal = motor.REBALANCEAMENTOS[pedido.rebalanceamento]
+    carteira, pesos_finais = motor.simular(precos, pesos, valor_inicial, pedido.rebalanceamento)
+    resultado_series = [{"id": "carteira", "nome": f"Carteira ({nome_rebal.lower()})",
+                         "tipo": "carteira", "aproximado": False, **_pontos(carteira)}]
+    curvas = {"carteira": (resultado_series[0]["nome"], carteira)}
+
+    if pedido.comparar_sem_rebalanceamento and pedido.rebalanceamento != "nenhum":
+        bh, _ = motor.simular(precos, pesos, valor_inicial, "nenhum")
+        nome = "Carteira (comprar e segurar)"
+        resultado_series.append({"id": "carteira_bh", "nome": nome, "tipo": "carteira",
+                                 "aproximado": False, **_pontos(bh)})
+        curvas["carteira_bh"] = (nome, bh)
+
+    cdi, para_correlacao = _adicionar_comparativos(pedido.comparativos, carteira, resultado_series,
+                                                   curvas, avisos)
+    tabela, mensais = _tabelas(curvas, cdi)
     corr = metricas.correlacao(
         {t: precos[t] for t in pesos} | {n: s for n, s in para_correlacao.values()}
     )
     corr["ativos"] = list(pesos)
 
     return {
-        "janela": {
-            "inicio": _data(jan.inicio), "fim": _data(jan.fim),
-            "limitante_inicio": jan.limitante_inicio, "limitante_fim": jan.limitante_fim,
-        },
+        "modo": "backtest",
+        "janela": _janela_dict(jan),
         "periodo": {"inicio": _data(carteira.index[0]), "fim": _data(carteira.index[-1])},
         "valor_inicial": valor_inicial,
         "tem_valor": tem_valor,
@@ -298,6 +329,112 @@ def backtest(pedido: PedidoBacktest):
         ],
         "avisos": avisos,
     }
+
+
+# ---------------------------------------------------------------- comparação de carteiras
+MAX_COMPARADAS = 5
+
+
+class CarteiraComparada(BaseModel):
+    nome: str = Field(min_length=1, max_length=80)
+    modo: Literal["peso", "valor"] = "peso"
+    ativos: list[Ativo] = Field(min_length=1, max_length=50)
+    valor_inicial: float | None = Field(default=None, gt=0)
+    rebalanceamento: Literal["nenhum", "M", "Q", "S", "A"] = "nenhum"
+
+
+class PedidoComparacao(BaseModel):
+    carteiras: list[CarteiraComparada] = Field(min_length=2, max_length=MAX_COMPARADAS)
+    comparativos: list[str] = []
+    inicio: str | None = None
+    fim: str | None = None
+
+
+def _composicao(pesos: dict[str, float], rebal: str) -> str:
+    partes = " · ".join(f"{t} {w * 100:.4g}%".replace(".", ",") for t, w in pesos.items())
+    return f"{partes} · {motor.REBALANCEAMENTOS[rebal].lower()}"
+
+
+@app.post("/api/comparar")
+def comparar(pedido: PedidoComparacao):
+    """Roda várias carteiras na mesma janela (a comum a todas), todas na base 100."""
+    avisos: list[str] = []
+    nomes: list[str] = []
+    for c in pedido.carteiras:  # nomes repetidos ganham sufixo
+        nome, n = " ".join(c.nome.split()), 1
+        while nome in nomes:
+            n += 1
+            nome = f"{' '.join(c.nome.split())} ({n})"
+        nomes.append(nome)
+    pesos_por = [_pesos_da_carteira(c, prefixo=f"{nomes[i]}: ")[0] for i, c in enumerate(pedido.carteiras)]
+
+    todos = list(dict.fromkeys(t for p in pesos_por for t in p))
+    series = _carregar_precos(todos)
+
+    janelas = []
+    for i, pesos in enumerate(pesos_por):
+        try:
+            janelas.append(motor.calcular_janela({t: series[t] for t in pesos}))
+        except ValueError as exc:
+            raise HTTPException(422, f"{nomes[i]}: {exc}") from exc
+    i_ini = max(range(len(janelas)), key=lambda i: janelas[i].inicio)
+    i_fim = min(range(len(janelas)), key=lambda i: janelas[i].fim)
+    comum = motor.Janela(
+        janelas[i_ini].inicio, janelas[i_fim].fim,
+        f"{nomes[i_ini]} ({janelas[i_ini].limitante_inicio})",
+        f"{nomes[i_fim]} ({janelas[i_fim].limitante_fim})",
+    )
+    if comum.inicio >= comum.fim:
+        raise HTTPException(422, "As carteiras não têm período em comum")
+    inicio, fim = _ajustar_periodo(pedido, comum, avisos)
+    if not pedido.inicio and any(j.inicio < comum.inicio for j in janelas):
+        avisos.append(f"Janela comum a todas as carteiras começa em {_br(comum.inicio)}, "
+                      f"limitada por {comum.limitante_inicio}.")
+    _avisos_de_dados(series, inicio, fim, avisos)
+
+    base = 100.0
+    resultado_series, curvas, composicao = [], {}, {}
+    for i, (c, pesos) in enumerate(zip(pedido.carteiras, pesos_por)):
+        precos = _alinhar({t: series[t] for t in pesos}, inicio, fim)
+        valores, _ = motor.simular(precos, pesos, base, c.rebalanceamento)
+        id_ = f"c{i}"
+        resultado_series.append({"id": id_, "nome": nomes[i], "tipo": "carteira",
+                                 "aproximado": False, **_pontos(valores)})
+        curvas[id_] = (nomes[i], valores)
+        composicao[id_] = _composicao(pesos, c.rebalanceamento)
+
+    # referência para os comparativos: todas as datas das carteiras, na base 100
+    indice = sorted(set().union(*(v.index for _, v in curvas.values())))
+    referencia = pd.Series(base, index=pd.DatetimeIndex(indice))
+    cdi, para_correlacao = _adicionar_comparativos(pedido.comparativos, referencia, resultado_series,
+                                                   curvas, avisos)
+    tabela, mensais = _tabelas(curvas, cdi)
+    corr = metricas.correlacao(
+        {n: v for n, v in _curvas_carteiras(curvas)} | {n: s for n, s in para_correlacao.values()}
+    )
+    corr["ativos"] = list(nomes)
+    periodo_ini = min(v.index[0] for _, v in _curvas_carteiras(curvas))
+    periodo_fim = max(v.index[-1] for _, v in _curvas_carteiras(curvas))
+
+    return {
+        "modo": "comparacao",
+        "janela": _janela_dict(comum),
+        "periodo": {"inicio": _data(periodo_ini), "fim": _data(periodo_fim)},
+        "valor_inicial": base,
+        "tem_valor": False,
+        "series": resultado_series,
+        "metricas": tabela,
+        "mensais": mensais,
+        "correlacao": corr,
+        "composicao": composicao,
+        "pesos": [],
+        "avisos": avisos,
+    }
+
+
+def _curvas_carteiras(curvas: dict):
+    """(nome, série) só das carteiras (ids c0, c1...), na ordem."""
+    return [(nome, serie) for id_, (nome, serie) in curvas.items() if id_.startswith("c") and id_[1:].isdigit()]
 
 
 # ---------------------------------------------------------------- carteiras salvas

@@ -1,7 +1,11 @@
 "use strict";
 
 // cor fixa por entidade (nunca pela posição): a cor de cada linha não muda ao ligar/desligar outras
-const COR = { carteira: 1, carteira_bh: 7, IBOV: 2, CDI: 3, IFIX: 4, IDIV: 5, SMLL: 6, IPCA: 8 };
+const COR = { carteira: 1, carteira_bh: 7, IBOV: 2, CDI: 3, IFIX: 4, IDIV: 5, SMLL: 6, IPCA: 8,
+  c0: 1, c1: 2, c2: 3, c3: 4, c4: 5 };  // c0..c4: carteiras na comparação
+// na comparação, os comparativos viram contexto: cinza, cada um com um tracejado
+const TRACO_CONTEXTO = { IBOV: "dot", CDI: "dash", IPCA: "dashdot", IFIX: "longdash", IDIV: "longdashdot", SMLL: "4px,2px" };
+const MAX_COMPARADAS = 5;
 const TRACO = { carteira_bh: "dash", IPCA: "dot" };
 const ROTULO_CURTO = { carteira: "Carteira", carteira_bh: "Sem rebal." };
 const PADRAO = { modo: "peso", ativos: [{ ticker: "", peso: "", valor: "" }], comparativos: ["IBOV", "CDI"], rebal: "nenhum" };
@@ -9,12 +13,16 @@ const CHAVE_LS = "backtest-b3:v1";
 
 const $ = (id) => document.getElementById(id);
 const fmtPct = (x, casas = 1) => x == null ? "—" : (x * 100).toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas }) + "%";
-const fmtNum = (x, casas = 2) => x == null ? "—" : x.toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
+const fmtNum = (x, casas = 2) => x == null ? "—" : (Math.abs(x) < 0.5 * 10 ** -casas ? 0 : x).toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
 const fmtReais = (x) => x == null ? "—" : x.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const fmtReaisCurto = (x) => x.toLocaleString("pt-BR", { style: "currency", currency: "BRL", notation: "compact", maximumFractionDigits: 1 });
 const fmtData = (s) => s ? s.split("-").reverse().join("/") : "";
 const cssVar = (nome) => getComputedStyle(document.querySelector(".viz-root")).getPropertyValue(nome).trim();
 const corDe = (id) => cssVar(`--series-${COR[id] || 1}`);
+const emComparacao = () => ultimoResultado?.modo === "comparacao";
+const ehContexto = (id) => emComparacao() && id in TRACO_CONTEXTO;
+const corSerie = (id) => ehContexto(id) ? cssVar("--text-muted") : corDe(id);
+const tracoSerie = (id) => ehContexto(id) ? TRACO_CONTEXTO[id] : (TRACO[id] || "solid");
 
 let estado = carregar();
 let janelaMax = null;
@@ -179,6 +187,7 @@ async function carregarSalvas() {
   const sel = $("sel-salva");
   sel.innerHTML = '<option value="">— nova (não salva) —</option>' +
     lista.map((c) => `<option value="${c.id}">${escapar(c.nome)}</option>`).join("");
+  desenharListaComparar(lista);
   if (!lista.some((c) => c.id === estado.salvaId)) estado.salvaId = null;
   sel.value = estado.salvaId ?? "";
   $("bt-excluir").disabled = estado.salvaId == null;
@@ -228,6 +237,48 @@ async function importarArquivo(arquivo) {
   } catch (e) { aviso(e instanceof SyntaxError ? "Arquivo inválido: não é um JSON." : e.message); }
 }
 
+// ------------------------------------------------------------------ comparação de carteiras
+function desenharListaComparar(lista) {
+  const marcadas = new Set(estado.comparar || []);
+  const opcoes = [{ valor: "tela", nome: "Carteira na tela (mesmo sem salvar)" },
+    ...lista.map((c) => ({ valor: String(c.id), nome: c.nome }))];
+  $("lista-comparar").innerHTML = opcoes.map((o) => `
+    <label class="check"><input type="checkbox" value="${o.valor}" ${marcadas.has(o.valor) ? "checked" : ""}> ${escapar(o.nome)}</label>`).join("");
+  limitarComparar();
+}
+
+function limitarComparar() {
+  const caixas = [...document.querySelectorAll("#lista-comparar input")];
+  const n = caixas.filter((c) => c.checked).length;
+  caixas.forEach((c) => { c.disabled = !c.checked && n >= MAX_COMPARADAS; });
+  $("bt-comparar").disabled = n < 2;
+}
+
+function paraComparacao(nome, d) {
+  return {
+    nome, modo: d.modo, rebalanceamento: d.rebalanceamento, valor_inicial: d.valor_inicial ?? null,
+    ativos: d.ativos.filter((a) => a.ticker).map((a) => ({ ticker: a.ticker, peso: a.peso ?? null, valor: a.valor ?? null })),
+  };
+}
+
+async function compararCarteiras() {
+  $("erro-comparar").textContent = "";
+  const escolhidas = [...document.querySelectorAll("#lista-comparar input:checked")].map((i) => i.value);
+  const bt = $("bt-comparar");
+  bt.disabled = true; bt.textContent = "Comparando…";
+  try {
+    const carteiras = await Promise.all(escolhidas.map(async (v) => {
+      if (v === "tela") return paraComparacao(nomeAtual() ? `${nomeAtual()} (na tela)` : "Carteira na tela", coletarConfig());
+      const c = await api(`/api/carteiras/${v}`);
+      return paraComparacao(c.nome, c.dados);
+    }));
+    const cfg = coletarConfig();
+    ultimoResultado = await api("/api/comparar", { carteiras, comparativos: estado.comparativos, inicio: cfg.inicio, fim: cfg.fim }, 240);
+    mostrarResultado(ultimoResultado);
+  } catch (e) { $("erro-comparar").textContent = e.message; }
+  finally { bt.textContent = "Comparar"; limitarComparar(); }
+}
+
 // ------------------------------------------------------------------ simulação
 async function rodar() {
   $("erro").textContent = "";
@@ -256,6 +307,13 @@ async function rodar() {
 
 function mostrarResultado(r, rolar = true) {
   $("resultado").hidden = false;
+  const comp = r.modo === "comparacao";
+  document.querySelector(".viz-root").classList.toggle("modo-comparacao", comp);
+  $("titulo-resultado").textContent = comp ? "Comparação de carteiras" : "Rentabilidade acumulada";
+  $("titulo-corr").textContent = comp ? "Correlação entre carteiras" : "Correlação entre ativos";
+  $("tb-composicao").innerHTML = comp ? r.series.filter((x) => x.tipo === "carteira").map((x) => `
+    <tr><td><span class="chip" style="background:${corSerie(x.id)}"></span>${escapar(x.nome)}</td>
+    <td class="composicao">${escapar(r.composicao[x.id] || "")}</td></tr>`).join("") : "";
   document.querySelector(".viz-root").classList.toggle("sem-reais", !r.tem_valor);
   if (!r.tem_valor) document.querySelector("input[name=unidade][value=pct]").checked = true;
 
@@ -263,7 +321,7 @@ function mostrarResultado(r, rolar = true) {
 
   $("tb-metricas").innerHTML = r.metricas.map((m) => `
     <tr>
-      <td title="${fmtData(m.inicio)} – ${fmtData(m.fim)}"><span class="chip" style="background:${corDe(m.id)}"></span>${escapar(m.nome)}</td>
+      <td title="${fmtData(m.inicio)} – ${fmtData(m.fim)}"><span class="chip" style="background:${corSerie(m.id)}"></span>${escapar(m.nome)}</td>
       <td>${fmtData(m.inicio)} – ${fmtData(m.fim)}</td>
       <td class="num">${fmtPct(m.retorno_total)}</td>
       <td class="num">${fmtPct(m.cagr, 2)}</td>
@@ -303,7 +361,7 @@ function desenharGrafico() {
 
   const traces = r.series.map((s) => ({
     x: s.datas, y: s.valores.map(transformar), name: s.nome, type: "scatter", mode: "lines", legendgroup: s.id,
-    line: { color: corDe(s.id), width: s.tipo === "carteira" && s.id === "carteira" ? 2.5 : 2, dash: TRACO[s.id] || "solid" },
+    line: { color: corSerie(s.id), width: ehContexto(s.id) ? 1.5 : (s.id === "carteira" ? 2.5 : 2), dash: tracoSerie(s.id) },
   }));
   // painel de drawdown: queda desde o último pico (CDI e IPCA quase não caem; ficam de fora)
   for (const s of r.series) {
@@ -312,7 +370,7 @@ function desenharGrafico() {
     const dd = s.valores.map((v) => { pico = Math.max(pico, v); return (v / pico - 1) * 100; });
     traces.push({
       x: s.datas, y: dd, name: s.nome, type: "scatter", mode: "lines", legendgroup: s.id, showlegend: false,
-      xaxis: "x", yaxis: "y2", line: { color: corDe(s.id), width: 1.5, dash: TRACO[s.id] || "solid" },
+      xaxis: "x", yaxis: "y2", line: { color: corSerie(s.id), width: ehContexto(s.id) ? 1 : 1.5, dash: tracoSerie(s.id) },
     });
   }
   // rótulos diretos no fim das linhas (até 4 séries; a legenda continua presente)
@@ -410,7 +468,9 @@ function desenharCorrelacao() {
     return `<td class="${cor.claro ? "claro" : ""}" style="background:${cor.fundo}" title="${nome(i)} × ${nome(j)}">${fmtNum(v)}</td>`;
   }).join("")}</tr>`).join("");
   $("nota-corr").textContent = `Correlação dos retornos diários de ${fmtData(r.periodo.inicio)} a ${fmtData(r.periodo.fim)}. ` +
-    "+1: andam juntos; 0: sem relação; −1: andam em sentidos opostos. Quanto menor a correlação entre os ativos, maior o efeito da diversificação. " +
+    "+1: andam juntos; 0: sem relação; −1: andam em sentidos opostos. " +
+    (emComparacao() ? "Carteiras muito correlacionadas se comportam quase igual, mesmo com ativos diferentes. "
+                    : "Quanto menor a correlação entre os ativos, maior o efeito da diversificação. ") +
     "CDI e IPCA ficam de fora porque quase não variam.";
 }
 
@@ -463,6 +523,11 @@ async function iniciar() {
     try { const c = await api(`/api/carteiras/${id}`); aplicarConfig(c.dados); aviso(`"${c.nome}" aberta.`); }
     catch (e) { aviso(e.message); }
   });
+  $("lista-comparar").addEventListener("change", () => {
+    estado.comparar = [...document.querySelectorAll("#lista-comparar input:checked")].map((i) => i.value);
+    salvar(); limitarComparar();
+  });
+  $("bt-comparar").addEventListener("click", compararCarteiras);
   $("bt-salvar").addEventListener("click", salvarAtual);
   $("bt-salvar-como").addEventListener("click", salvarComo);
   $("bt-excluir").addEventListener("click", excluirAtual);

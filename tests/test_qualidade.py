@@ -30,3 +30,16 @@ def test_janela_ignora_problema_fora_dela():
     s = _serie([71.25] * 30 + [71.3 + i * 0.1 for i in range(30)])
     assert qualidade.problemas(s) != []
     assert qualidade.problemas(s, inicio=s.index[35]) == []
+
+
+def test_crise_real_nao_e_suspeita():
+    # queda forte que não se desfaz (ex.: PETR4 -30% em 09/03/2020)
+    s = _serie([20 + i * 0.01 for i in range(20)] + [14.0, 13.8, 14.1, 14.3])
+    assert qualidade.problemas(s) == []
+
+
+def test_pico_desfeito_e_suspeito():
+    # +40% e -28% no dia seguinte: assinatura de erro na fonte (B5P211 em 10/2025)
+    s = _serie([71.25 + i * 0.01 for i in range(10)] + [99.9, 71.4, 71.5])
+    achados = qualidade.problemas(s)
+    assert len(achados) == 1 and achados[0].startswith("pico de +40%")

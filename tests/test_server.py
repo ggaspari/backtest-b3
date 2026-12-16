@@ -150,3 +150,49 @@ def test_correlacao_no_backtest(cliente):
     assert c["ativos"] == ["PETR4", "VALE3"]
     assert c["nomes"] == ["PETR4", "VALE3", "Ibovespa"]  # CDI fica de fora
     assert len(c["matriz"]) == 3 and c["matriz"][0][0] == pytest.approx(1)
+
+
+def _carteira(nome, ativos, rebal="nenhum"):
+    return {"nome": nome, "modo": "peso", "rebalanceamento": rebal,
+            "ativos": [{"ticker": t, "peso": p} for t, p in ativos]}
+
+
+def test_comparar_usa_janela_comum(cliente):
+    r = cliente.post("/api/comparar", json={
+        "carteiras": [
+            _carteira("Só Petro", [("PETR4", 100)]),
+            _carteira("Mista", [("VALE3", 50), ("NOVA3", 50)], "A"),
+        ],
+        "comparativos": ["IBOV", "CDI"],
+    })
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["modo"] == "comparacao" and d["tem_valor"] is False and d["valor_inicial"] == 100
+    # NOVA3 só existe a partir de 2021: as duas carteiras começam ali
+    assert d["periodo"]["inicio"] == "2021-01-04"
+    assert "Mista (NOVA3)" in d["janela"]["limitante_inicio"]
+    assert any("Janela comum" in a for a in d["avisos"])
+    ids = [s["id"] for s in d["series"]]
+    assert ids == ["c0", "c1", "IBOV", "CDI"]
+    for s in d["series"][:2]:
+        assert s["datas"][0] == "2021-01-04" and s["valores"][0] == pytest.approx(100)
+    assert d["composicao"]["c1"] == "VALE3 50% · NOVA3 50% · anual"
+    assert d["correlacao"]["ativos"] == ["Só Petro", "Mista"]
+    assert {m["id"] for m in d["metricas"]} == set(ids)
+    assert set(d["mensais"]) == set(ids)
+
+
+def test_comparar_nomes_repetidos_e_limites(cliente):
+    d = cliente.post("/api/comparar", json={"carteiras": [
+        _carteira("A", [("PETR4", 100)]), _carteira("A", [("VALE3", 100)])]}).json()
+    assert [s["nome"] for s in d["series"]] == ["A", "A (2)"]
+    # precisa de 2 a 5 carteiras
+    assert cliente.post("/api/comparar", json={"carteiras": [_carteira("A", [("PETR4", 100)])]}).status_code == 422
+    seis = [_carteira(f"C{i}", [("PETR4", 100)]) for i in range(6)]
+    assert cliente.post("/api/comparar", json={"carteiras": seis}).status_code == 422
+
+
+def test_comparar_erro_aponta_a_carteira(cliente):
+    r = cliente.post("/api/comparar", json={"carteiras": [
+        _carteira("Boa", [("PETR4", 100)]), _carteira("Ruim", [("PETR4", 60)])]})
+    assert r.status_code == 422 and r.json()["detail"].startswith("Ruim:")

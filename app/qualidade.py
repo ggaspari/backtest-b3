@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import pandas as pd
 
-MIN_CONGELADO = 15   # pregões seguidos com preço idêntico
-SALTO_SUSPEITO = 0.25  # variação diária (em módulo)
+MIN_CONGELADO = 15     # pregões seguidos com preço idêntico
+SALTO_SUSPEITO = 0.35  # variação diária isolada (em módulo); crises reais raramente passam disso
+PICO = 0.25            # salto seguido de outro no sentido oposto, ambos acima disso: erro típico de fonte
+                       # (20% pegava os dias de circuit breaker de 03/2020, que foram reais)
 
 
 def problemas(serie: pd.Series, inicio=None, fim=None) -> list[str]:
@@ -31,8 +33,16 @@ def problemas(serie: pd.Series, inicio=None, fim=None) -> list[str]:
         )
 
     var = s.pct_change().dropna()
+    seguinte = var.shift(-1)
+    pico = (var.abs() > PICO) & (seguinte.abs() > PICO) & (var * seguinte < 0)
+    marcados = set()
+    for data in var.index[pico]:
+        prox = var.index[var.index.get_loc(data) + 1]
+        achados.append(f"pico de {var[data]:+.0%} em {_d(data)} desfeito no pregão seguinte ({var[prox]:+.0%})")
+        marcados.update({data, prox})
     for data, v in var[var.abs() > SALTO_SUSPEITO].items():
-        achados.append(f"variação de {v:+.0%} em {_d(data)}")
+        if data not in marcados:
+            achados.append(f"variação de {v:+.0%} em {_d(data)}")
     return achados
 
 

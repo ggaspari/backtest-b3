@@ -156,3 +156,11 @@ button.leve:disabled { opacity: .4; cursor: default; }
 .corr td.diag { color: var(--text-muted); background: transparent; }
 .corr td.vazio { color: var(--text-muted); }
 @media (max-width: 640px) { .corr th, .corr td { padding: 6px 4px; font-size: .75rem; min-width: 3.4em; } }
+
+/* comparação de carteiras */
+.so-comparacao { display: none; }
+.modo-comparacao .so-comparacao { display: revert; }
+.modo-comparacao .so-backtest { display: none; }
+.lista-comparar { margin: 12px 0 4px; }
+.lista-comparar label:has(input:disabled) { opacity: .5; }
+.pesos td.composicao { font-size: .85rem; color: var(--text-secondary); }
