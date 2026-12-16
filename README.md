@@ -20,6 +20,10 @@ Backtest de carteiras de ações, FIIs e ETFs da B3, com interface web.
   qualquer comparativo.
 - **Correlação entre ativos**: matriz dos retornos diários no período, com a opção de incluir
   os comparativos.
+- **Exportação em CSV**: um .zip com séries diárias, drawdown, métricas, retornos mensais,
+  correlação, alocação (ou composição, na comparação) e um `sobre.txt` com os parâmetros e avisos.
+  Gerado no navegador a partir do resultado na tela, no padrão do Excel em português
+  (`;` como separador, vírgula decimal, datas dd/mm/aaaa).
 - **Aviso de dados suspeitos** quando a série de um ativo parece ter defeito
   (veja [Qualidade dos dados](#qualidade-dos-dados)).
 - **Carteiras salvas no servidor**: salvar, abrir, salvar como e excluir, com exportação e

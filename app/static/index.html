@@ -6,6 +6,7 @@
   <title>Backtest B3</title>
   <link rel="stylesheet" href="style.css">
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8" defer></script>
+  <script src="exportar.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -111,6 +112,7 @@
             <label id="lb-reais"><input type="radio" name="unidade" value="reais"> R$</label>
           </div>
           <label class="check"><input type="checkbox" id="log"> escala log</label>
+          <button type="button" id="bt-exportar-csv" class="leve" title="Baixa um .zip com as séries, métricas, retornos mensais e correlação em CSV">Exportar CSV</button>
         </div>
       </div>
       <ul id="avisos" class="avisos"></ul>

@@ -27,6 +27,8 @@ const tracoSerie = (id) => ehContexto(id) ? TRACO_CONTEXTO[id] : (TRACO[id] || "
 let estado = carregar();
 let janelaMax = null;
 let ultimoResultado = null;
+let ultimoPedido = null;  // parâmetros da última simulação, para o sobre.txt da exportação
+let versaoApp = "dev";
 const validacoes = {}; // ticker -> {ok, inicio, ...}
 
 function carregar() {
@@ -237,6 +239,25 @@ async function importarArquivo(arquivo) {
   } catch (e) { aviso(e instanceof SyntaxError ? "Arquivo inválido: não é um JSON." : e.message); }
 }
 
+// ------------------------------------------------------------------ exportação
+let nomesRebal = {};
+let nomesCmp = {};
+
+function parametrosDoPedido(p) {
+  if (!p) return [];
+  const comparativos = `Comparativos: ${p.comparativos.length ? p.comparativos.map((c) => nomesCmp[c] || c).join(", ") : "nenhum"}`;
+  const ativos = (a) => a.map((x) => p.modo === "valor" || x.valor != null && x.peso == null
+    ? `${x.ticker} R$ ${fmtNum(x.valor)}` : `${x.ticker} ${fmtNum(x.peso, 2)}%`).join(", ");
+  if (p.tipo === "comparacao") {
+    return [comparativos, "Carteiras:", ...p.carteiras.map((c) => `  - ${c.nome}: ${ativos(c.ativos)} (${nomesRebal[c.rebalanceamento] || c.rebalanceamento})`)];
+  }
+  return [
+    `Carteira: ${ativos(p.ativos)}`,
+    `Rebalanceamento: ${nomesRebal[p.rebalanceamento] || p.rebalanceamento}${p.comparar_sem_rebalanceamento ? " (com curva de comprar e segurar)" : ""}`,
+    comparativos,
+  ];
+}
+
 // ------------------------------------------------------------------ comparação de carteiras
 function desenharListaComparar(lista) {
   const marcadas = new Set(estado.comparar || []);
@@ -274,6 +295,7 @@ async function compararCarteiras() {
     }));
     const cfg = coletarConfig();
     ultimoResultado = await api("/api/comparar", { carteiras, comparativos: estado.comparativos, inicio: cfg.inicio, fim: cfg.fim }, 240);
+    ultimoPedido = { tipo: "comparacao", carteiras, comparativos: estado.comparativos };
     mostrarResultado(ultimoResultado);
   } catch (e) { $("erro-comparar").textContent = e.message; }
   finally { bt.textContent = "Comparar"; limitarComparar(); }
@@ -300,6 +322,7 @@ async function rodar() {
   bt.disabled = true; bt.textContent = "Calculando…";
   try {
     ultimoResultado = await api("/api/backtest", pedido, 240);
+    ultimoPedido = { tipo: "backtest", ...pedido };
     mostrarResultado(ultimoResultado);
   } catch (e) { $("erro").textContent = e.message; }
   finally { bt.disabled = false; bt.textContent = "Rodar backtest"; }
@@ -480,6 +503,9 @@ function escapar(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;"
 async function iniciar() {
   const op = await api("/api/opcoes");
   $("versao").textContent = op.versao !== "dev" ? `· ${op.versao}` : "";
+  versaoApp = op.versao;
+  nomesRebal = Object.fromEntries(op.rebalanceamentos.map((r) => [r.id, r.nome.toLowerCase()]));
+  nomesCmp = Object.fromEntries(op.comparativos.map((c) => [c.id, c.nome]));
 
   const sel = $("rebal");
   sel.innerHTML = op.rebalanceamentos.map((r) => `<option value="${r.id}">${r.nome}</option>`).join("");
@@ -528,6 +554,9 @@ async function iniciar() {
     salvar(); limitarComparar();
   });
   $("bt-comparar").addEventListener("click", compararCarteiras);
+  $("bt-exportar-csv").addEventListener("click", () => {
+    if (ultimoResultado) exportarCSV(ultimoResultado, { versao: versaoApp, parametros: parametrosDoPedido(ultimoPedido) });
+  });
   $("bt-salvar").addEventListener("click", salvarAtual);
   $("bt-salvar-como").addEventListener("click", salvarComo);
   $("bt-excluir").addEventListener("click", excluirAtual);
