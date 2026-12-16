@@ -79,10 +79,21 @@ function arquivosDoResultado(r, contexto) {
   const nomes = r.series.map((s) => s.nome);
   const arquivos = [];
 
-  arquivos.push({ nome: "series-diarias.csv", texto: csv([
-    ["Data", ...nomes.map((n) => `${n} (${unidade})`)],
-    ...tabelaPorData(r.series, (s) => s.valores),
-  ]) });
+  if (r.aportes) {
+    // com aportes: cota (rentabilidade sem o efeito dos aportes), patrimônio e total aportado
+    const comAportado = [...r.series.map((s) => ({ ...s, valores: s.valores })),
+      ...r.series.map((s) => ({ ...s, valores: s.patrimonio })),
+      { datas: r.aportes.aportado.datas, valores: r.aportes.aportado.valores }];
+    arquivos.push({ nome: "series-diarias.csv", texto: csv([
+      ["Data", ...nomes.map((n) => `${n} - cota (R$)`), ...nomes.map((n) => `${n} - patrimônio (R$)`), "Total aportado (R$)"],
+      ...tabelaPorData(comAportado, (s) => s.valores),
+    ]) });
+  } else {
+    arquivos.push({ nome: "series-diarias.csv", texto: csv([
+      ["Data", ...nomes.map((n) => `${n} (${unidade})`)],
+      ...tabelaPorData(r.series, (s) => s.valores),
+    ]) });
+  }
 
   const comQueda = r.series.filter((s) => s.id !== "CDI" && s.id !== "IPCA");
   arquivos.push({ nome: "drawdown.csv", texto: csv([
@@ -92,9 +103,11 @@ function arquivosDoResultado(r, contexto) {
 
   arquivos.push({ nome: "metricas.csv", texto: csv([
     ["Série", "Início", "Fim", "Retorno total (%)", "Retorno ao ano (%)", "Volatilidade a.a. (%)",
-     "Sharpe", "Drawdown máx. (%)", "Data do fundo", `Valor final (${unidade})`],
+     "Sharpe", "Drawdown máx. (%)", "Data do fundo",
+     ...(r.aportes ? ["Total aportado (R$)", "Patrimônio final (R$)", "Lucro (R$)", "TIR a.a. (%)"] : [`Valor final (${unidade})`])],
     ...r.metricas.map((m) => [m.nome, dataBR(m.inicio), dataBR(m.fim), pct(m.retorno_total), pct(m.cagr),
-      pct(m.volatilidade), num(m.sharpe, 4), pct(m.max_drawdown), dataBR(m.data_fundo), num(m.valor_final, 2)]),
+      pct(m.volatilidade), num(m.sharpe, 4), pct(m.max_drawdown), dataBR(m.data_fundo),
+      ...(r.aportes ? [num(m.total_aportado, 2), num(m.patrimonio_final, 2), num(m.lucro, 2), pct(m.tir)] : [num(m.valor_final, 2)])]),
   ]) });
 
   const meses = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
@@ -132,6 +145,12 @@ function arquivosDoResultado(r, contexto) {
     "",
     `Período: ${dataBR(r.periodo.inicio)} a ${dataBR(r.periodo.fim)}`,
     `Unidade das séries: ${unidade}${r.tem_valor ? ` (valor inicial ${r.valor_inicial.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })})` : ""}`,
+    ...(r.aportes ? [
+      `Aportes: ${r.aportes.quantidade}, total aportado (com o inicial) ${r.aportes.total_aportado.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}, TIR ${pct(r.aportes.tir)}% a.a.`,
+      "Com aportes, as colunas 'cota' e as métricas de retorno, volatilidade, Sharpe e drawdown medem a estratégia",
+      "sem o efeito dos aportes (rentabilidade por cotas); 'patrimônio' é o valor em R$ com os aportes;",
+      "os comparativos recebem os mesmos aportes nas mesmas datas.",
+    ] : []),
     ...(contexto.parametros || []),
     "",
     "Arquivos:",

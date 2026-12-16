@@ -155,6 +155,8 @@ function coletarConfig() {
     ativos: estado.ativos.filter((a) => a.ticker).map((a) => ({ ticker: a.ticker, peso: numOuNulo(a.peso), valor: numOuNulo(a.valor) })),
     valor_inicial: numOuNulo($("valor-inicial").value),
     rebalanceamento: estado.rebal,
+    aporte: numOuNulo($("aporte").value),
+    frequencia_aporte: $("freq-aporte").value,
     comparar_sem_rebalanceamento: $("comparar-bh").checked,
     comparativos: estado.comparativos,
     // período igual à janela máxima não é gravado: a carteira acompanha os dados novos
@@ -167,6 +169,9 @@ function aplicarConfig(d) {
   estado.modo = d.modo;
   estado.ativos = d.ativos.map((a) => ({ ticker: a.ticker, peso: a.peso ?? "", valor: a.valor ?? "" }));
   $("valor-inicial").value = d.valor_inicial ?? "";
+  $("aporte").value = d.aporte ?? "";
+  $("freq-aporte").value = d.frequencia_aporte || "M";
+  estado.aporte = $("aporte").value; estado.freqAporte = $("freq-aporte").value;
   $("comparar-bh").checked = !!d.comparar_sem_rebalanceamento;
   $("rebal").value = d.rebalanceamento;
   $("rebal").dispatchEvent(new Event("change"));
@@ -241,6 +246,7 @@ async function importarArquivo(arquivo) {
 
 // ------------------------------------------------------------------ exportação
 let nomesRebal = {};
+const nomesFreq = { M: "mensal", Q: "trimestral", S: "semestral", A: "anual" };
 let nomesCmp = {};
 
 function parametrosDoPedido(p) {
@@ -248,12 +254,14 @@ function parametrosDoPedido(p) {
   const comparativos = `Comparativos: ${p.comparativos.length ? p.comparativos.map((c) => nomesCmp[c] || c).join(", ") : "nenhum"}`;
   const ativos = (a) => a.map((x) => p.modo === "valor" || x.valor != null && x.peso == null
     ? `${x.ticker} R$ ${fmtNum(x.valor)}` : `${x.ticker} ${fmtNum(x.peso, 2)}%`).join(", ");
+  const aporte = (x) => (x.aporte ? `aporte de ${fmtReais(x.aporte)} ${nomesFreq[x.frequencia_aporte] || ""}` : "");
   if (p.tipo === "comparacao") {
-    return [comparativos, "Carteiras:", ...p.carteiras.map((c) => `  - ${c.nome}: ${ativos(c.ativos)} (${nomesRebal[c.rebalanceamento] || c.rebalanceamento})`)];
+    return [comparativos, "Carteiras:", ...p.carteiras.map((c) => `  - ${c.nome}: ${ativos(c.ativos)} (${[nomesRebal[c.rebalanceamento] || c.rebalanceamento, aporte(c)].filter(Boolean).join(", ")})`)];
   }
   return [
     `Carteira: ${ativos(p.ativos)}`,
     `Rebalanceamento: ${nomesRebal[p.rebalanceamento] || p.rebalanceamento}${p.comparar_sem_rebalanceamento ? " (com curva de comprar e segurar)" : ""}`,
+    ...(p.aporte ? [`Aportes: ${aporte(p)}, no primeiro pregão de cada período, nos ativos abaixo do peso`] : []),
     comparativos,
   ];
 }
@@ -278,6 +286,7 @@ function limitarComparar() {
 function paraComparacao(nome, d) {
   return {
     nome, modo: d.modo, rebalanceamento: d.rebalanceamento, valor_inicial: d.valor_inicial ?? null,
+    aporte: d.aporte ?? null, frequencia_aporte: d.frequencia_aporte || "M",
     ativos: d.ativos.filter((a) => a.ticker).map((a) => ({ ticker: a.ticker, peso: a.peso ?? null, valor: a.valor ?? null })),
   };
 }
@@ -309,10 +318,16 @@ async function rodar() {
     : { ticker: a.ticker, valor: parseFloat(a.valor) || 0 });
   if (!ativos.length) { $("erro").textContent = "Inclua pelo menos um ativo."; return; }
   const vi = parseFloat($("valor-inicial").value);
+  if (numOuNulo($("aporte").value) && estado.modo === "peso" && !(vi > 0)) {
+    $("erro").textContent = "Para aportes periódicos, informe o valor inicial (R$) da carteira.";
+    return;
+  }
   const pedido = {
     modo: estado.modo, ativos,
     valor_inicial: estado.modo === "peso" && vi > 0 ? vi : null,
     rebalanceamento: estado.rebal,
+    aporte: numOuNulo($("aporte").value),
+    frequencia_aporte: $("freq-aporte").value,
     comparar_sem_rebalanceamento: $("comparar-bh").checked,
     comparativos: estado.comparativos,
     inicio: $("inicio").value || null,
@@ -338,6 +353,16 @@ function mostrarResultado(r, rolar = true) {
     <tr><td><span class="chip" style="background:${corSerie(x.id)}"></span>${escapar(x.nome)}</td>
     <td class="composicao">${escapar(r.composicao[x.id] || "")}</td></tr>`).join("") : "";
   document.querySelector(".viz-root").classList.toggle("sem-reais", !r.tem_valor);
+  document.querySelector(".viz-root").classList.toggle("com-aportes", !!r.aportes);
+  const resumo = $("resumo-aportes");
+  resumo.hidden = !r.aportes;
+  if (r.aportes) {
+    const a = r.aportes, freq = nomesFreq[a.frequencia] || a.frequencia;
+    const final = r.series[0].patrimonio.at(-1);
+    resumo.innerHTML = `<strong>Aportes:</strong> ${a.quantidade} × ${fmtReais(a.valor)} (${freq}) · ` +
+      `total aportado <strong>${fmtReais(a.total_aportado)}</strong> · patrimônio final <strong>${fmtReais(final)}</strong> · ` +
+      `TIR <strong>${fmtPct(a.tir, 2)} a.a.</strong> <span class="nota">· em % o gráfico mostra a rentabilidade por cotas</span>`;
+  }
   if (!r.tem_valor) document.querySelector("input[name=unidade][value=pct]").checked = true;
 
   $("avisos").innerHTML = r.avisos.map((a) => `<li>${escapar(a)}</li>`).join("");
@@ -351,7 +376,11 @@ function mostrarResultado(r, rolar = true) {
       <td class="num">${fmtPct(m.volatilidade)}</td>
       <td class="num">${fmtNum(m.sharpe)}</td>
       <td class="num" title="fundo em ${fmtData(m.data_fundo)}">${fmtPct(m.max_drawdown)}</td>
-      <td class="num col-reais">${fmtReais(m.valor_final)}</td>
+      <td class="num col-reais col-sem-aporte">${fmtReais(m.valor_final)}</td>
+      <td class="num col-aporte">${fmtReais(m.total_aportado)}</td>
+      <td class="num col-aporte">${fmtReais(m.patrimonio_final)}</td>
+      <td class="num col-aporte">${fmtReais(m.lucro)}</td>
+      <td class="num col-aporte">${fmtPct(m.tir, 2)}</td>
     </tr>`).join("");
 
   $("tb-pesos").innerHTML = r.pesos.map((p) => `
@@ -377,15 +406,25 @@ function desenharGrafico() {
   const v0 = r.valor_inicial;
   // em escala log, % não funciona (valores negativos); usa o valor da carteira (R$ ou base 100)
   const transformar = (v) => emReais ? v : log ? v / v0 * 100 : (v / v0 - 1) * 100;
-  const rotuloY = emReais ? "Valor (R$)" : log ? "Base 100 (escala log)" : "Rentabilidade acumulada (%)";
+  const comAportes = !!r.aportes;
+  // com aportes: em R$ mostra o patrimônio (com os aportes); em % a cota (sem o efeito deles)
+  const valoresDe = (s) => (emReais && comAportes && s.patrimonio ? s.patrimonio : s.valores);
+  const rotuloY = emReais ? (comAportes ? "Patrimônio (R$)" : "Valor (R$)") : log ? "Base 100 (escala log)"
+    : comAportes ? "Rentabilidade por cotas (%)" : "Rentabilidade acumulada (%)";
   const estreito = window.innerWidth < 640;
   // rótulos diretos só em tela larga; no celular a legenda basta
   const poucas = r.series.length <= 4 && !estreito;
 
   const traces = r.series.map((s) => ({
-    x: s.datas, y: s.valores.map(transformar), name: s.nome, type: "scatter", mode: "lines", legendgroup: s.id,
+    x: s.datas, y: valoresDe(s).map(transformar), name: s.nome, type: "scatter", mode: "lines", legendgroup: s.id,
     line: { color: corSerie(s.id), width: ehContexto(s.id) ? 1.5 : (s.id === "carteira" ? 2.5 : 2), dash: tracoSerie(s.id) },
   }));
+  if (emReais && comAportes) {
+    traces.push({
+      x: r.aportes.aportado.datas, y: r.aportes.aportado.valores, name: "Total aportado", type: "scatter",
+      mode: "lines", line: { color: cssVar("--text-muted"), width: 1.5, shape: "hv" }, legendgroup: "aportado",
+    });
+  }
   // painel de drawdown: queda desde o último pico (CDI e IPCA quase não caem; ficam de fora)
   for (const s of r.series) {
     if (s.id === "CDI" || s.id === "IPCA") continue;
@@ -398,16 +437,18 @@ function desenharGrafico() {
   }
   // rótulos diretos no fim das linhas (até 4 séries; a legenda continua presente)
   const anotacoes = poucas ? r.series.map((s) => ({
-    x: s.datas.at(-1), y: transformar(s.valores.at(-1)), xanchor: "left", yanchor: "middle",
-    text: `${ROTULO_CURTO[s.id] || s.nome} ${emReais ? fmtReaisCurto(s.valores.at(-1)) : log ? fmtNum(transformar(s.valores.at(-1)), 0) : fmtPct(s.valores.at(-1) / v0 - 1, 0)}`,
+    x: s.datas.at(-1), y: transformar(valoresDe(s).at(-1)), xanchor: "left", yanchor: "middle",
+    text: `${ROTULO_CURTO[s.id] || s.nome} ${emReais ? fmtReaisCurto(valoresDe(s).at(-1)) : log ? fmtNum(transformar(s.valores.at(-1)), 0) : fmtPct(s.valores.at(-1) / v0 - 1, 0)}`,
     showarrow: false, xshift: 6, font: { size: 11, color: cssVar("--text-secondary") },
   })) : [];
+
+  afastarRotulos(anotacoes, traces.filter((t) => t.yaxis !== "y2").flatMap((t) => t.y), log);
 
   const texto = cssVar("--text-secondary"), grade = cssVar("--grid");
   const layout = {
     paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
     font: { family: "system-ui, sans-serif", color: texto, size: 12 },
-    margin: { l: estreito ? 48 : 64, r: poucas ? 170 : 12, t: 8, b: 40 },
+    margin: { l: estreito ? 48 : emReais ? 92 : 64, r: poucas ? 170 : 12, t: 8, b: 40 },
     hovermode: "x unified",
     hoverlabel: { namelength: -1, bgcolor: cssVar("--surface-1"), bordercolor: cssVar("--border"), font: { color: cssVar("--text-primary") } },
     legend: { orientation: "h", y: -0.06, x: 0, yanchor: "top" },
@@ -444,6 +485,19 @@ function desenharGrafico() {
   };
   Plotly.react("grafico", traces, layout, { responsive: true, displaylogo: false, locale: "pt-BR", displayModeBar: !estreito,
     modeBarButtonsToRemove: ["lasso2d", "select2d", "autoScale2d"] });
+}
+
+// rótulos no fim das linhas: afasta os que ficariam um em cima do outro (mínimo ~4,5% da altura)
+function afastarRotulos(rotulos, valores, log) {
+  if (rotulos.length < 2) return;
+  const f = log ? Math.log10 : (v) => v, inv = log ? (v) => 10 ** v : (v) => v;
+  const ys = valores.filter((v) => Number.isFinite(v) && (!log || v > 0)).map(f);
+  const gap = (Math.max(...ys) - Math.min(...ys)) * 0.045;
+  const ordem = [...rotulos].sort((a, b) => f(b.y) - f(a.y));
+  for (let i = 1; i < ordem.length; i++) {
+    const acima = f(ordem[i - 1].y);
+    if (acima - f(ordem[i].y) < gap) ordem[i].y = inv(acima - gap);
+  }
 }
 
 function corRetorno(r, limite) {
@@ -530,6 +584,10 @@ async function iniciar() {
     estado.ativos.forEach((a) => { a.peso = ((parseFloat(a.peso) || 0) * 100 / soma).toFixed(2); });
     salvar(); desenharAtivos();
   });
+  for (const [id, chave] of [["aporte", "aporte"], ["freq-aporte", "freqAporte"]]) {
+    if (estado[chave] != null) $(id).value = estado[chave];
+    $(id).addEventListener("change", () => { estado[chave] = $(id).value; salvar(); });
+  }
   $("bt-max").addEventListener("click", () => { if (janelaMax) { $("inicio").value = janelaMax.inicio; $("fim").value = janelaMax.fim; } });
   $("bt-rodar").addEventListener("click", rodar);
   document.querySelectorAll("input[name=unidade]").forEach((r) => r.addEventListener("change", desenharGrafico));
