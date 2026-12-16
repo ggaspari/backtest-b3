@@ -29,6 +29,8 @@ class DadosCarteira(BaseModel):
     ativos: list[AtivoSalvo] = Field(min_length=1, max_length=50)
     valor_inicial: float | None = None
     rebalanceamento: Literal["nenhum", "M", "Q", "S", "A"] = "nenhum"
+    aporte: float | None = None  # R$ por período (vazio = sem aportes)
+    frequencia_aporte: Literal["M", "Q", "S", "A"] = "M"
     comparar_sem_rebalanceamento: bool = False
     comparativos: list[str] = []
     inicio: str | None = None  # None = janela máxima

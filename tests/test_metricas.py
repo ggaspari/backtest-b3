@@ -64,3 +64,18 @@ def test_correlacao():
     assert m["A"][2] == pytest.approx(-1, abs=0.01)
     assert m["A"][3] is None  # menos de 60 retornos em comum
     assert res["matriz"][1][2] == res["matriz"][2][1]  # simétrica
+
+
+def test_tir_sem_aportes_e_a_taxa_composta():
+    d0, d1 = pd.Timestamp("2020-01-01"), pd.Timestamp("2022-01-01")
+    anos = (d1 - d0).days / 365.25
+    assert metricas.tir([(d0, 100.0)], d1, 121.0) == pytest.approx(1.21 ** (1 / anos) - 1, abs=1e-8)
+
+
+def test_tir_com_aportes_crescendo_a_taxa_fixa():
+    # tudo rende 1% ao mês; a TIR anual tem que ser 1,01^12 - 1, independentemente dos aportes
+    datas = pd.date_range("2020-01-01", periods=25, freq="MS")
+    taxa_dia = 1.01 ** (12 / 365.25) - 1
+    entradas = [(datas[0], 1000.0)] + [(d, 200.0) for d in datas[1:-1]]
+    final = sum(v * (1 + taxa_dia) ** (datas[-1] - d).days for d, v in entradas)
+    assert metricas.tir(entradas, datas[-1], final) == pytest.approx(1.01 ** 12 - 1, abs=1e-6)

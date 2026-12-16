@@ -1,3 +1,4 @@
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -73,3 +74,50 @@ def test_quantidade_de_rebalanceamentos(freq, esperados):
     idx = pd.date_range("2021-01-04", "2021-12-31", freq="B")
     pontos = motor._pontos_rebalanceamento(idx, freq)
     assert len(pontos) == esperados + 1  # + primeiro dia
+
+
+# ------------------------------------------------------------------ aportes
+def test_datas_de_aporte_comecam_no_periodo_seguinte():
+    idx = pd.bdate_range("2021-01-15", "2021-04-30")
+    datas = motor.datas_de_aporte(idx, "M")
+    assert [d.strftime("%Y-%m-%d") for d in datas] == ["2021-02-01", "2021-03-01", "2021-04-01"]
+    assert len(motor.datas_de_aporte(idx, "Q")) == 1  # só abril
+
+
+def test_aporte_vai_para_o_ativo_abaixo_do_peso():
+    idx = pd.to_datetime(["2021-01-29", "2021-02-01"])
+    # A dobra antes do aporte: carteira fica 2/3 A, 1/3 B; alvo é 50/50
+    df = pd.DataFrame({"A": [10, 20], "B": [10, 10]}, index=idx)
+    r = motor.simular_completo(df, {"A": 0.5, "B": 0.5}, 100, aporte=30, freq_aporte="M")
+    # antes do aporte: A=100, B=50; alvo com 180 = 90/90 -> só B está abaixo (faltam 40); o aporte de 30 vai todo para B
+    assert r.valor.iloc[-1] == pytest.approx(180)
+    assert r.pesos_finais["B"] == pytest.approx(80 / 180)
+    assert r.fluxos == [(idx[1], 30.0)]
+    assert r.aportado.tolist() == [100, 130]
+
+
+def test_cotas_nao_sao_afetadas_por_aportes():
+    idx = pd.bdate_range("2021-01-04", "2021-06-30")
+    precos = pd.DataFrame({"A": np.linspace(10, 15, len(idx))}, index=idx)
+    r = motor.simular_completo(precos, {"A": 1.0}, 1000, aporte=500, freq_aporte="M")
+    # com um ativo só, a cota acompanha o preço, não importa quanto se aporta
+    assert r.cotas.iloc[-1] == pytest.approx(1000 * 15 / 10)
+    assert r.valor.iloc[-1] > r.cotas.iloc[-1]  # o patrimônio inclui os aportes
+    assert r.aportado.iloc[-1] == pytest.approx(1000 + 500 * 5)
+
+
+def test_sem_aporte_igual_a_simulacao_antiga():
+    idx = pd.bdate_range("2020-01-01", "2021-12-31")
+    rng = np.random.default_rng(3)
+    precos = pd.DataFrame({"A": 10 * np.cumprod(1 + rng.normal(0, .01, len(idx))),
+                           "B": 20 * np.cumprod(1 + rng.normal(0, .01, len(idx)))}, index=idx)
+    r = motor.simular_completo(precos, {"A": .3, "B": .7}, 100, "Q")
+    assert r.valor.equals(r.cotas) or np.allclose(r.valor, r.cotas)
+    assert r.fluxos == []
+
+
+def test_aplicar_fluxos_no_indice():
+    idx = pd.to_datetime(["2021-01-04", "2021-02-01", "2021-03-01"])
+    indice = pd.Series([1.0, 2.0, 2.0], index=idx)
+    pat = motor.aplicar_fluxos(indice, 100, [(idx[1], 50.0)])
+    assert pat.tolist() == pytest.approx([100, 250, 250])

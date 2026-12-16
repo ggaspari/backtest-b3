@@ -196,3 +196,47 @@ def test_comparar_erro_aponta_a_carteira(cliente):
     r = cliente.post("/api/comparar", json={"carteiras": [
         _carteira("Boa", [("PETR4", 100)]), _carteira("Ruim", [("PETR4", 60)])]})
     assert r.status_code == 422 and r.json()["detail"].startswith("Ruim:")
+
+
+# ------------------------------------------------------------------ aportes
+def test_aporte_exige_valor_inicial(cliente):
+    r = cliente.post("/api/backtest", json={"ativos": [{"ticker": "PETR4", "peso": 100}], "aporte": 500})
+    assert r.status_code == 422 and "valor inicial" in r.json()["detail"]
+
+
+def test_backtest_com_aportes(cliente):
+    d = cliente.post("/api/backtest", json={
+        "ativos": [{"ticker": "PETR4", "peso": 50}, {"ticker": "VALE3", "peso": 50}],
+        "valor_inicial": 10000, "aporte": 1000, "frequencia_aporte": "A", "comparativos": ["IBOV"],
+    }).json()
+    ap = d["aportes"]
+    # 2018-01 a 2024-12: aportes no 1º pregão de 2019..2024
+    assert ap["quantidade"] == 6 and ap["total_aportado"] == pytest.approx(16000)
+    cart = next(s for s in d["series"] if s["id"] == "carteira")
+    ibov = next(s for s in d["series"] if s["id"] == "IBOV")
+    assert len(cart["patrimonio"]) == len(cart["valores"]) and len(ibov["patrimonio"]) == len(ibov["valores"])
+    assert cart["patrimonio"][-1] > cart["valores"][-1]  # patrimônio inclui os aportes; a cota não
+    m = next(x for x in d["metricas"] if x["id"] == "carteira")
+    assert m["total_aportado"] == pytest.approx(16000)
+    assert m["patrimonio_final"] == pytest.approx(cart["patrimonio"][-1], rel=1e-6)
+    assert m["lucro"] == pytest.approx(m["patrimonio_final"] - 16000)
+    assert m["tir"] is not None and m["tir"] > 0
+    mi = next(x for x in d["metricas"] if x["id"] == "IBOV")
+    assert mi["total_aportado"] == pytest.approx(16000)  # mesmos aportes no comparativo
+
+
+def test_backtest_sem_aporte_nao_muda(cliente):
+    d = cliente.post("/api/backtest", json={"ativos": [{"ticker": "PETR4", "peso": 100}], "aporte": 0}).json()
+    assert d["aportes"] is None and "patrimonio" not in d["series"][0]
+
+
+def test_comparar_com_aporte_usa_a_cota(cliente):
+    d = cliente.post("/api/comparar", json={"carteiras": [
+        {**_carteira("Com aporte", [("PETR4", 50), ("VALE3", 50)]), "valor_inicial": 1000, "aporte": 100},
+        _carteira("Sem aporte", [("PETR4", 50), ("VALE3", 50)]),
+    ]}).json()
+    com, sem = d["series"][0], d["series"][1]
+    assert com["valores"][0] == pytest.approx(100) and sem["valores"][0] == pytest.approx(100)
+    # PETR4 e VALE3 sobem na mesma proporção: a cota não depende dos aportes
+    assert com["valores"][-1] == pytest.approx(sem["valores"][-1], rel=1e-6)
+    assert "aporte de R$ 100,00 mensal" in d["composicao"]["c0"]

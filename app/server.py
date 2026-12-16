@@ -56,11 +56,16 @@ class PedidoJanela(BaseModel):
     tickers: list[str] = Field(min_length=1, max_length=50)
 
 
+FREQUENCIAS_APORTE = {"M": "mensal", "Q": "trimestral", "S": "semestral", "A": "anual"}
+
+
 class PedidoBacktest(BaseModel):
     modo: Literal["peso", "valor"] = "peso"
     ativos: list[Ativo] = Field(min_length=1, max_length=50)
     valor_inicial: float | None = Field(default=None, gt=0)
     rebalanceamento: Literal["nenhum", "M", "Q", "S", "A"] = "nenhum"
+    aporte: float | None = Field(default=None, ge=0)          # R$ por período; vazio/0 = sem aportes
+    frequencia_aporte: Literal["M", "Q", "S", "A"] = "M"
     comparar_sem_rebalanceamento: bool = False
     comparativos: list[str] = []
     inicio: str | None = None
@@ -193,7 +198,28 @@ def _pesos_da_carteira(c, prefixo: str = "") -> tuple[dict[str, float], float, b
     pesos = {t: w for t, w in pesos.items() if w > 0}
     if not pesos:
         raise HTTPException(422, f"{prefixo}A carteira não tem nenhum ativo com peso positivo")
+    if getattr(c, "aporte", None) and not tem_valor:
+        raise HTTPException(422, f"{prefixo}Para aportes periódicos, informe o valor inicial (R$) da carteira")
     return pesos, valor_inicial, tem_valor
+
+
+def _resumo_aporte(c) -> str:
+    if not getattr(c, "aporte", None):
+        return ""
+    valor = f"{c.aporte:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return f"aporte de R$ {valor} {FREQUENCIAS_APORTE[c.frequencia_aporte]}"
+
+
+def _extras_aporte(patrimonio: pd.Series, entradas: list) -> dict:
+    """Métricas de quem aportou: total aportado, patrimônio final, lucro e TIR."""
+    aportado = sum(v for _, v in entradas)
+    final = float(patrimonio.iloc[-1])
+    return {
+        "total_aportado": aportado,
+        "patrimonio_final": final,
+        "lucro": final - aportado,
+        "tir": metricas.tir(entradas, patrimonio.index[-1], final),
+    }
 
 
 def _ajustar_periodo(pedido, jan: motor.Janela, avisos: list[str]) -> tuple[pd.Timestamp, pd.Timestamp]:
@@ -294,21 +320,45 @@ def backtest(pedido: PedidoBacktest):
     precos = _alinhar(series, inicio, fim)
 
     nome_rebal = motor.REBALANCEAMENTOS[pedido.rebalanceamento]
-    carteira, pesos_finais = motor.simular(precos, pesos, valor_inicial, pedido.rebalanceamento)
+    aporte = pedido.aporte or 0.0
+    sim = motor.simular_completo(precos, pesos, valor_inicial, pedido.rebalanceamento,
+                                 aporte, pedido.frequencia_aporte)
+    com_aportes = bool(sim.fluxos)
+    if aporte and not com_aportes:
+        avisos.append("O período é curto demais para haver aportes: nenhum aporte foi feito.")
+    # com aportes, as curvas (e as métricas) usam a cota; o patrimônio em R$ vai à parte
+    carteira = sim.cotas
+    entradas = [(carteira.index[0], valor_inicial)] + sim.fluxos
     resultado_series = [{"id": "carteira", "nome": f"Carteira ({nome_rebal.lower()})",
                          "tipo": "carteira", "aproximado": False, **_pontos(carteira)}]
     curvas = {"carteira": (resultado_series[0]["nome"], carteira)}
+    patrimonios = {"carteira": sim.valor}
 
     if pedido.comparar_sem_rebalanceamento and pedido.rebalanceamento != "nenhum":
-        bh, _ = motor.simular(precos, pesos, valor_inicial, "nenhum")
+        sim_bh = motor.simular_completo(precos, pesos, valor_inicial, "nenhum", aporte, pedido.frequencia_aporte)
         nome = "Carteira (comprar e segurar)"
         resultado_series.append({"id": "carteira_bh", "nome": nome, "tipo": "carteira",
-                                 "aproximado": False, **_pontos(bh)})
-        curvas["carteira_bh"] = (nome, bh)
+                                 "aproximado": False, **_pontos(sim_bh.cotas)})
+        curvas["carteira_bh"] = (nome, sim_bh.cotas)
+        patrimonios["carteira_bh"] = sim_bh.valor
 
     cdi, para_correlacao = _adicionar_comparativos(pedido.comparativos, carteira, resultado_series,
                                                    curvas, avisos)
     tabela, mensais = _tabelas(curvas, cdi)
+    if com_aportes:
+        # comparativos recebem os mesmos aportes nas mesmas datas
+        for id_, (_, serie) in curvas.items():
+            if id_ not in patrimonios:
+                inicio_cmp = serie.index[0]
+                inicial = float(sim.valor.loc[inicio_cmp])
+                fluxos_cmp = [f for f in sim.fluxos if f[0] > inicio_cmp]
+                patrimonios[id_] = motor.aplicar_fluxos(serie, inicial, fluxos_cmp)
+        for item in resultado_series:
+            item["patrimonio"] = _pontos(patrimonios[item["id"]])["valores"]
+        for linha in tabela:
+            pat = patrimonios[linha["id"]]
+            ent = [(pat.index[0], float(pat.iloc[0]))] + [f for f in sim.fluxos if f[0] > pat.index[0]]
+            linha.update(_extras_aporte(pat, ent))
     corr = metricas.correlacao(
         {t: precos[t] for t in pesos} | {n: s for n, s in para_correlacao.values()}
     )
@@ -325,8 +375,16 @@ def backtest(pedido: PedidoBacktest):
         "mensais": mensais,
         "correlacao": corr,
         "pesos": [
-            {"ticker": t, "inicial": pesos[t], "final": pesos_finais[t]} for t in pesos
+            {"ticker": t, "inicial": pesos[t], "final": sim.pesos_finais[t]} for t in pesos
         ],
+        "aportes": {
+            "valor": aporte,
+            "frequencia": pedido.frequencia_aporte,
+            "quantidade": len(sim.fluxos),
+            "total_aportado": float(sim.aportado.iloc[-1]),
+            "aportado": _pontos(sim.aportado),
+            "tir": metricas.tir(entradas, sim.valor.index[-1], float(sim.valor.iloc[-1])),
+        } if com_aportes else None,
         "avisos": avisos,
     }
 
@@ -341,6 +399,8 @@ class CarteiraComparada(BaseModel):
     ativos: list[Ativo] = Field(min_length=1, max_length=50)
     valor_inicial: float | None = Field(default=None, gt=0)
     rebalanceamento: Literal["nenhum", "M", "Q", "S", "A"] = "nenhum"
+    aporte: float | None = Field(default=None, ge=0)
+    frequencia_aporte: Literal["M", "Q", "S", "A"] = "M"
 
 
 class PedidoComparacao(BaseModel):
@@ -366,7 +426,8 @@ def comparar(pedido: PedidoComparacao):
             n += 1
             nome = f"{' '.join(c.nome.split())} ({n})"
         nomes.append(nome)
-    pesos_por = [_pesos_da_carteira(c, prefixo=f"{nomes[i]}: ")[0] for i, c in enumerate(pedido.carteiras)]
+    preparadas = [_pesos_da_carteira(c, prefixo=f"{nomes[i]}: ") for i, c in enumerate(pedido.carteiras)]
+    pesos_por = [p[0] for p in preparadas]
 
     todos = list(dict.fromkeys(t for p in pesos_por for t in p))
     series = _carregar_precos(todos)
@@ -396,12 +457,15 @@ def comparar(pedido: PedidoComparacao):
     resultado_series, curvas, composicao = [], {}, {}
     for i, (c, pesos) in enumerate(zip(pedido.carteiras, pesos_por)):
         precos = _alinhar({t: series[t] for t in pesos}, inicio, fim)
-        valores, _ = motor.simular(precos, pesos, base, c.rebalanceamento)
+        # cada carteira simula com o próprio valor inicial e aportes; compara-se a cota, na base 100
+        sim = motor.simular_completo(precos, pesos, preparadas[i][1], c.rebalanceamento,
+                                     c.aporte or 0.0, c.frequencia_aporte)
+        valores = sim.cotas / sim.cotas.iloc[0] * base
         id_ = f"c{i}"
         resultado_series.append({"id": id_, "nome": nomes[i], "tipo": "carteira",
                                  "aproximado": False, **_pontos(valores)})
         curvas[id_] = (nomes[i], valores)
-        composicao[id_] = _composicao(pesos, c.rebalanceamento)
+        composicao[id_] = " · ".join(filter(None, [_composicao(pesos, c.rebalanceamento), _resumo_aporte(c)]))
 
     # referência para os comparativos: todas as datas das carteiras, na base 100
     indice = sorted(set().union(*(v.index for _, v in curvas.values())))
