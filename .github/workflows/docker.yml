@@ -2,7 +2,7 @@ name: Publicar imagem Docker
 
 on:
   push:
-    branches: [main]
+    branches: ["**"]   # testes e imagem em toda branch; a :latest só sai da main
     tags: ["v*"]
   workflow_dispatch:
 
@@ -40,6 +40,7 @@ jobs:
           images: ghcr.io/${{ github.repository }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
+            type=ref,event=branch,enable=${{ github.ref_name != 'main' }}
             type=semver,pattern={{version}}
             type=sha,prefix=
 
@@ -49,7 +50,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           build-args: |
-            APP_VERSION=v${{ github.run_number }}
+            APP_VERSION=v${{ github.run_number }}${{ github.ref_name != 'main' && format('-{0}', github.ref_name) || '' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
