@@ -228,3 +228,15 @@ button.leve:disabled { opacity: .4; cursor: default; }
 .pdf-status { margin: 0; text-align: right; }
 .pdf-status:has(a[hidden]):has(#erro-pdf:empty) { display: none; }
 #pdf-pronto { color: var(--accent); font-weight: 600; }
+
+/* comentário por IA */
+.comentario-texto { background: var(--surface-0); border: 1px solid var(--border); border-left: 3px solid var(--accent);
+  border-radius: 6px; padding: 10px 14px; margin: 8px 0 4px; line-height: 1.55; }
+.comentario-texto p { margin: 0 0 8px; }
+.comentario-texto p:last-child { margin-bottom: 0; }
+#comentario-nota button.leve { font-size: inherit; padding: 0 2px; }
+@media print {
+  .sem-comentario { display: none !important; }
+  #bt-comentar { display: none !important; }
+  .comentario-texto { border-left-width: 2px; font-size: 10px; }
+}

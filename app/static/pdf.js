@@ -123,6 +123,14 @@ async function gerarPDF(r, pb) {
     texto("Período: " + `${fmtData(r.periodo.inicio)} a ${fmtData(r.periodo.fim)}. Sharpe = excesso de retorno sobre o CDI ÷ volatilidade, `
       + "anualizados (252 pregões). Drawdown = queda desde o último pico.", { tam: 7, cor: cinza, espaco: 3 });
 
+    // comentário por IA, se foi gerado
+    if (r.comentario) {
+      titulo("Análise (gerada por IA)");
+      for (const par of r.comentario.texto.split(/\n\s*\n/)) texto(par, { tam: 8.5, espaco: 1.5 });
+      texto(`Gerado por IA (${r.comentario.modelo}) a partir dos números desta simulação; pode conter erros e não é `
+        + "recomendação de investimento.", { tam: 7, cor: cinza, espaco: 3 });
+    }
+
     // retornos mensais da série escolhida
     const idMensal = $("sel-mensal").value;
     const linhas = r.mensais[idMensal] || [];

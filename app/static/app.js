@@ -318,6 +318,78 @@ function restaurarDepoisDeImprimir() {
   if (ultimoResultado) mostrarResultado(ultimoResultado, false);
 }
 
+// ------------------------------------------------------------------ comentário por IA
+let comentarioDisponivel = false;
+const r2 = (x) => (x == null || !Number.isFinite(x) ? null : Math.round(x * 100) / 100);
+
+// só números agregados: nada de séries diárias, nomes de carteiras salvas ficam como estão na tela
+function resumoParaIA(r) {
+  const tipoDe = Object.fromEntries(r.series.map((s) => [s.id, s.tipo]));
+  const anuais = {};
+  for (const s of r.series) {
+    const linhas = r.mensais[s.id] || [];
+    if (linhas.length) anuais[s.nome] = Object.fromEntries(linhas.map((l) => [l.ano, r2(l.total * 100)]));
+  }
+  const c = r.correlacao;
+  return {
+    tipo: r.modo === "comparacao" ? "comparação de carteiras" : "backtest de uma carteira",
+    periodo: { inicio: r.periodo.inicio, fim: r.periodo.fim },
+    parametros: parametrosDoPedido(ultimoPedido).map((l) => l.trim()),
+    aportes: r.aportes ? { valor: r.aportes.valor, frequencia: nomesFreq[r.aportes.frequencia], quantidade: r.aportes.quantidade,
+      total_aportado: r2(r.aportes.total_aportado), tir_aa_pct: r2(r.aportes.tir * 100) } : null,
+    metricas: r.metricas.map((m) => ({
+      serie: m.nome, tipo: tipoDe[m.id] === "carteira" ? "carteira" : "comparativo",
+      retorno_total_pct: r2(m.retorno_total * 100), retorno_ao_ano_pct: r2(m.cagr * 100),
+      volatilidade_aa_pct: r2(m.volatilidade * 100), sharpe: r2(m.sharpe),
+      drawdown_maximo_pct: r2(m.max_drawdown * 100), data_do_fundo: m.data_fundo,
+      ...(r.aportes ? { patrimonio_final: r2(m.patrimonio_final), tir_aa_pct: r2(m.tir * 100) } : {}),
+    })),
+    retornos_anuais_pct: anuais,
+    correlacao: c && c.nomes.length >= 2 ? { series: c.nomes, matriz: c.matriz.map((l) => l.map(r2)) } : null,
+    ...(r.modo === "comparacao"
+      ? { composicao: Object.fromEntries(r.series.filter((s) => s.tipo === "carteira").map((s) => [s.nome, r.composicao[s.id]])) }
+      : { alocacao_pct: r.pesos.map((p) => ({ ativo: p.ticker, inicial: r2(p.inicial * 100), final: r2(p.final * 100) })) }),
+    avisos: r.avisos,
+  };
+}
+
+function desenharComentario() {
+  const r = ultimoResultado, caixa = $("comentario-texto"), nota = $("comentario-nota"), bt = $("bt-comentar");
+  const c = r?.comentario;
+  $("sec-comentario").classList.toggle("sem-comentario", !c);
+  bt.disabled = !comentarioDisponivel;
+  bt.title = comentarioDisponivel ? "Gera 2 a 3 parágrafos com o Claude Haiku" : "Desligado: configure CLAUDE_CODE_OAUTH_TOKEN ou ANTHROPIC_API_KEY no servidor";
+  bt.hidden = !!c;
+  caixa.hidden = !c;
+  if (!c) {
+    nota.textContent = comentarioDisponivel
+      ? "Dois ou três parágrafos sobre pontos fortes e fracos deste resultado, escritos pelo Claude (Anthropic) a partir dos números da simulação. Só números agregados são enviados."
+      : "Desligado neste servidor: para ativar, configure CLAUDE_CODE_OAUTH_TOKEN (sua assinatura do Claude, gerado com `claude setup-token`) ou ANTHROPIC_API_KEY no app (veja o README).";
+    return;
+  }
+  caixa.innerHTML = c.texto.split(/\n\s*\n/).map((par) => `<p>${escapar(par)}</p>`).join("");
+  nota.innerHTML = `Gerado por IA (${escapar(c.modelo)}) a partir dos números desta simulação; pode conter erros e não é recomendação de investimento.` +
+    `${c.em_cache ? " Texto salvo de uma geração anterior." : ""} <button type="button" class="leve sem-impressao" id="bt-recomentar">gerar de novo</button>`;
+  $("bt-recomentar").addEventListener("click", () => comentar(true));
+}
+
+async function comentar(refazer = false) {
+  const r = ultimoResultado;
+  if (!r || !comentarioDisponivel) return;
+  const bt = $("bt-comentar"), nota = $("comentario-nota");
+  bt.hidden = false; bt.disabled = true; bt.textContent = "Escrevendo…";
+  nota.textContent = "O Claude está analisando os números (alguns segundos)…";
+  try {
+    r.comentario = await api("/api/comentario", { resumo: resumoParaIA(r), refazer }, 120);
+  } catch (e) {
+    nota.textContent = `Não foi possível gerar o comentário: ${e.message}`;
+    bt.disabled = false; bt.textContent = "Comentar com IA";
+    return;
+  }
+  bt.textContent = "Comentar com IA";
+  if (ultimoResultado === r) desenharComentario();
+}
+
 // ------------------------------------------------------------------ comparação de carteiras
 function desenharListaComparar(lista) {
   const marcadas = new Set(estado.comparar || []);
@@ -445,6 +517,7 @@ function mostrarResultado(r, rolar = true) {
   if ([...sel.options].some((o) => o.value === anterior)) sel.value = anterior;
   desenharMensal();
   desenharCorrelacao();
+  desenharComentario();
 
   desenharGrafico();
   if (rolar) $("resultado").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -617,6 +690,7 @@ async function iniciar() {
   const op = await api("/api/opcoes");
   $("versao").textContent = op.versao !== "dev" ? `· ${op.versao}` : "";
   versaoApp = op.versao;
+  comentarioDisponivel = !!op.comentario_ia;
   nomesRebal = Object.fromEntries(op.rebalanceamentos.map((r) => [r.id, r.nome.toLowerCase()]));
   nomesCmp = Object.fromEntries(op.comparativos.map((c) => [c.id, c.nome]));
 
@@ -673,6 +747,7 @@ async function iniciar() {
     salvar(); limitarComparar();
   });
   $("bt-comparar").addEventListener("click", compararCarteiras);
+  $("bt-comentar").addEventListener("click", () => comentar(false));
   $("bt-pdf").addEventListener("click", () => { $("erro-pdf").textContent = ""; baixarPDF(); });
   $("bt-imprimir").addEventListener("click", () => {
     prepararImpressao($("imprimir-pb").checked ? "pb" : "cor");
