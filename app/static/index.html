@@ -78,6 +78,24 @@
       </div>
 
       <fieldset>
+        <legend>Aportes periódicos (opcional)</legend>
+        <div class="grade">
+          <label class="campo">Aporte (R$)
+            <input type="number" id="aporte" min="0" step="100" placeholder="ex.: 1000">
+          </label>
+          <label class="campo">Frequência
+            <select id="freq-aporte">
+              <option value="M">Mensal</option><option value="Q">Trimestral</option>
+              <option value="S">Semestral</option><option value="A">Anual</option>
+            </select>
+          </label>
+        </div>
+        <p class="nota">Entra no primeiro pregão de cada período, só nos ativos abaixo do peso-alvo.
+          Exige valor inicial em R$. Com aportes, o gráfico em % mostra a rentabilidade por cotas
+          e o gráfico em R$ mostra o patrimônio; os comparativos recebem os mesmos aportes.</p>
+      </fieldset>
+
+      <fieldset>
         <legend>Comparar com</legend>
         <div id="comparativos" class="checks"></div>
         <p class="nota">IFIX, IDIV e SMLL são os índices oficiais da B3. Se a B3 não responder, entram os ETFs que os replicam (XFIX11, DIVO11, SMAL11), marcados com ≈ no gráfico.</p>
@@ -115,6 +133,7 @@
           <button type="button" id="bt-exportar-csv" class="leve" title="Baixa um .zip com as séries, métricas, retornos mensais e correlação em CSV">Exportar CSV</button>
         </div>
       </div>
+      <p id="resumo-aportes" class="resumo-aportes" hidden></p>
       <ul id="avisos" class="avisos"></ul>
       <div id="grafico"></div>
 
@@ -125,7 +144,11 @@
             <tr>
               <th></th><th>Período</th><th class="num">Retorno total</th><th class="num">Ao ano</th>
               <th class="num">Volatilidade a.a.</th><th class="num">Sharpe</th><th class="num">Drawdown máx.</th>
-              <th class="num col-reais">Valor final</th>
+              <th class="num col-reais col-sem-aporte">Valor final</th>
+              <th class="num col-aporte">Aportado</th>
+              <th class="num col-aporte">Patrimônio final</th>
+              <th class="num col-aporte">Lucro</th>
+              <th class="num col-aporte">TIR a.a.</th>
             </tr>
           </thead>
           <tbody id="tb-metricas"></tbody>

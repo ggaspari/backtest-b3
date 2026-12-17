@@ -164,3 +164,11 @@ button.leve:disabled { opacity: .4; cursor: default; }
 .lista-comparar { margin: 12px 0 4px; }
 .lista-comparar label:has(input:disabled) { opacity: .5; }
 .pesos td.composicao { font-size: .85rem; color: var(--text-secondary); }
+
+/* aportes */
+.col-aporte { display: none; }
+.com-aportes .col-aporte { display: revert; }
+.com-aportes .col-sem-aporte { display: none; }
+.resumo-aportes { background: var(--surface-0); border: 1px solid var(--border); border-radius: 6px;
+  padding: 8px 12px; margin: 0 0 8px; font-size: .9rem; }
+.com-aportes .metricas th:nth-child(2), .com-aportes .metricas td:nth-child(2) { display: none; }

@@ -9,6 +9,10 @@ Backtest de carteiras de ações, FIIs e ETFs da B3, com interface web.
 - **Janela automática**: o início é limitado pelo ativo com histórico mais curto, e a tela mostra qual é ele.
 - **Rebalanceamento**: comprar e segurar, mensal, trimestral, semestral ou anual, com a opção
   de mostrar também a curva sem rebalanceamento para comparar.
+- **Aportes periódicos**: valor fixo mensal, trimestral, semestral ou anual, que entra só nos ativos
+  abaixo do peso-alvo. Em % o gráfico mostra a rentabilidade por cotas (a estratégia, sem o efeito
+  dos aportes); em R$ mostra o patrimônio e o total aportado. Os comparativos recebem os mesmos aportes,
+  e as métricas ganham total aportado, patrimônio final, lucro e TIR.
 - **Comparativos**: Ibovespa, CDI, IPCA e os índices oficiais da B3 IFIX, IDIV e SMLL. Se a B3
   não responder, estes três são aproximados pelos ETFs que os replicam (XFIX11, DIVO11, SMAL11).
 - **Rentabilidade acumulada** em % ou R$, com escala logarítmica opcional, atalhos de período
@@ -54,6 +58,12 @@ Backtest de carteiras de ações, FIIs e ETFs da B3, com interface web.
   60 pregões em comum ficam sem valor. CDI e IPCA ficam de fora, porque quase não variam.
 - Na comparação, a janela é a comum a todas as carteiras (a tela avisa qual carteira a limitou),
   todas começam na base 100 e cada uma mantém o próprio rebalanceamento.
+- **Aportes:** entram no primeiro pregão de cada período, a partir do período seguinte ao início, e
+  são divididos entre os ativos abaixo do peso-alvo na proporção do que falta a cada um. Exigem valor
+  inicial em R$. A TIR é a taxa anual que iguala o que foi aportado (nas datas em que entrou) ao
+  patrimônio final, como a XIRR do Excel. Com aportes, retorno, volatilidade, Sharpe, drawdown,
+  retornos mensais e correlação usam a cota. Na comparação de carteiras, cada uma aplica os próprios
+  aportes e as carteiras são comparadas pela cota.
 
 **Dados e cache**
 

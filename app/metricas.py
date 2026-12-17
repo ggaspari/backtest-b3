@@ -84,3 +84,31 @@ def correlacao(series: dict[str, pd.Series], minimo: int = 60) -> dict:
         "matriz": [[_limpo(m.loc[a, b]) for b in nomes] for a in nomes],
         "dias": int(rets.dropna(how="all").shape[0]),
     }
+
+
+def tir(entradas: list[tuple[pd.Timestamp, float]], data_final: pd.Timestamp, valor_final: float) -> float | None:
+    """Taxa interna de retorno anual (como a XIRR do Excel).
+
+    `entradas`: dinheiro colocado na carteira (valor inicial e aportes), em datas.
+    `valor_final`: patrimônio resgatado em `data_final`.
+    """
+    if not entradas or valor_final <= 0:
+        return None
+    d0 = min(d for d, _ in entradas)
+    fluxos = [((d - d0).days / 365.25, -v) for d, v in entradas] + [((data_final - d0).days / 365.25, valor_final)]
+
+    def vpl(r):
+        return sum(v / (1 + r) ** t for t, v in fluxos)
+
+    baixo, alto = -0.9999, 100.0
+    if vpl(baixo) * vpl(alto) > 0:
+        return None
+    for _ in range(200):  # bisseção: o VPL cai com a taxa (saídas antes, entrada no fim)
+        meio = (baixo + alto) / 2
+        if vpl(meio) > 0:
+            baixo = meio
+        else:
+            alto = meio
+        if alto - baixo < 1e-10:
+            break
+    return (baixo + alto) / 2

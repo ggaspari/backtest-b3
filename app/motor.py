@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import numpy as np
+
 import pandas as pd
 
 REBALANCEAMENTOS = {
@@ -57,51 +59,119 @@ def pesos_de_valores(valores: dict[str, float]) -> tuple[dict[str, float], float
     return {t: v / total for t, v in valores.items()}, total
 
 
+def _chave_periodo(idx: pd.DatetimeIndex, freq: str):
+    if freq == "M":
+        return idx.year * 12 + idx.month
+    if freq == "Q":
+        return idx.year * 4 + (idx.month - 1) // 3
+    if freq == "S":
+        return idx.year * 2 + (idx.month - 1) // 6
+    if freq == "A":
+        return idx.year
+    raise ValueError(f"frequência inválida: {freq}")
+
+
 def _pontos_rebalanceamento(idx: pd.DatetimeIndex, freq: str) -> list[pd.Timestamp]:
     """Último pregão de cada período (exceto o último período), mais o primeiro dia."""
     if freq == "nenhum":
         return [idx[0]]
-    if freq == "M":
-        chave = idx.year * 12 + idx.month
-    elif freq == "Q":
-        chave = idx.year * 4 + (idx.month - 1) // 3
-    elif freq == "S":
-        chave = idx.year * 2 + (idx.month - 1) // 6
-    elif freq == "A":
-        chave = idx.year
-    else:
-        raise ValueError(f"rebalanceamento inválido: {freq}")
     s = pd.Series(idx, index=idx)
-    fins = s.groupby(chave).max().tolist()[:-1]
+    fins = s.groupby(_chave_periodo(idx, freq)).max().tolist()[:-1]
     return sorted({idx[0], *fins})
 
 
-def simular(
-    precos: pd.DataFrame, pesos: dict[str, float], valor_inicial: float, freq: str = "nenhum"
-) -> tuple[pd.Series, dict[str, float]]:
-    """Valor diário da carteira e pesos ao final do período.
+def datas_de_aporte(idx: pd.DatetimeIndex, freq: str) -> list[pd.Timestamp]:
+    """Primeiro pregão de cada período, a partir do período seguinte ao do início."""
+    s = pd.Series(idx, index=idx)
+    inicios = s.groupby(_chave_periodo(idx, freq)).min().tolist()
+    # o período do início já começa em idx[0]; os aportes vêm dos períodos seguintes
+    return [d for d in inicios if d > idx[0]]
 
-    Frações de ação são permitidas (carteira teórica) e os proventos já estão
-    no preço ajustado, ou seja, são reinvestidos no próprio ativo.
+
+@dataclass
+class Simulacao:
+    valor: pd.Series        # patrimônio diário (R$), já com os aportes
+    cotas: pd.Series        # valor da cota, começando em valor_inicial (não é afetado pelos aportes)
+    aportado: pd.Series     # total aportado acumulado (inclui o valor inicial)
+    fluxos: list            # [(data, valor)] dos aportes (sem o inicial)
+    pesos_finais: dict
+
+
+def simular_completo(
+    precos: pd.DataFrame, pesos: dict[str, float], valor_inicial: float, freq: str = "nenhum",
+    aporte: float = 0.0, freq_aporte: str = "M",
+) -> Simulacao:
+    """Simula a carteira dia a dia.
+
+    - Rebalanceamento no fechamento do último pregão de cada período (`freq`).
+    - Aporte fixo no primeiro pregão de cada período (`freq_aporte`), a partir do
+      período seguinte ao início, distribuído só entre os ativos abaixo do peso-alvo,
+      proporcionalmente ao que falta a cada um.
+    - Frações de ação são permitidas e os proventos já estão no preço ajustado.
+    - A cota mede a estratégia sem o efeito dos aportes (como fundos medem rentabilidade).
     """
     w = pd.Series(pesos, dtype=float)
     if abs(w.sum() - 1) > 1e-6:
         raise ValueError("os pesos precisam somar 100%")
     precos = precos[w.index]
-    pontos = _pontos_rebalanceamento(precos.index, freq)
-    pontos.append(precos.index[-1])
+    idx = precos.index
+    P = precos.to_numpy(dtype=float)
+    alvo = w.to_numpy()
+    rebal = set(_pontos_rebalanceamento(idx, freq)) - {idx[0]}
+    aportes = set(datas_de_aporte(idx, freq_aporte)) if aporte and aporte > 0 else set()
 
-    v = float(valor_inicial)
-    trechos = []
-    quantidades = None
-    for ini, fim in zip(pontos[:-1], pontos[1:]):
-        bloco = precos.loc[ini:fim]
-        quantidades = v * w / bloco.iloc[0]
-        valores = bloco.mul(quantidades, axis=1).sum(axis=1)
-        trechos.append(valores if not trechos else valores.iloc[1:])
-        v = float(valores.iloc[-1])
+    q = float(valor_inicial) * alvo / P[0]
+    n = len(idx)
+    valor = np.empty(n)
+    cotas = np.empty(n)
+    aportado = np.empty(n)
+    fluxos = []
+    total_aportado = float(valor_inicial)
+    valor[0] = cotas[0] = float(valor_inicial)
+    aportado[0] = total_aportado
+    for t in range(1, n):
+        antes = float(q @ P[t])                  # patrimônio antes de qualquer fluxo do dia
+        cotas[t] = cotas[t - 1] * antes / valor[t - 1]
+        depois = antes
+        if idx[t] in aportes:
+            atuais = q * P[t]
+            falta = np.maximum(alvo * (antes + aporte) - atuais, 0.0)
+            distribuicao = aporte * (falta / falta.sum() if falta.sum() > 0 else alvo)
+            q = q + distribuicao / P[t]
+            depois = antes + aporte
+            total_aportado += aporte
+            fluxos.append((idx[t], float(aporte)))
+        if idx[t] in rebal:
+            q = depois * alvo / P[t]
+        valor[t] = depois
+        aportado[t] = total_aportado
 
-    serie = pd.concat(trechos)
-    finais = quantidades * precos.iloc[-1]
-    pesos_finais = (finais / finais.sum()).to_dict()
-    return serie, pesos_finais
+    finais = q * P[-1]
+    return Simulacao(
+        valor=pd.Series(valor, index=idx),
+        cotas=pd.Series(cotas, index=idx),
+        aportado=pd.Series(aportado, index=idx),
+        fluxos=fluxos,
+        pesos_finais=dict(zip(w.index, finais / finais.sum())),
+    )
+
+
+def simular(
+    precos: pd.DataFrame, pesos: dict[str, float], valor_inicial: float, freq: str = "nenhum"
+) -> tuple[pd.Series, dict[str, float]]:
+    """Valor diário da carteira (sem aportes) e pesos ao final do período."""
+    r = simular_completo(precos, pesos, valor_inicial, freq)
+    return r.valor, r.pesos_finais
+
+
+def aplicar_fluxos(indice: pd.Series, valor_inicial: float, fluxos: list) -> pd.Series:
+    """Patrimônio de quem investe tudo num índice, com os mesmos aportes nas mesmas datas
+    (para comparar a carteira com 'e se eu tivesse aportado no CDI/Ibovespa')."""
+    datas = dict(fluxos)
+    unidades = valor_inicial / float(indice.iloc[0])
+    valores = []
+    for d, nivel in indice.items():
+        if d in datas and d != indice.index[0]:
+            unidades += datas[d] / float(nivel)
+        valores.append(unidades * float(nivel))
+    return pd.Series(valores, index=indice.index)
