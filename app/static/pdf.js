@@ -39,17 +39,32 @@ function fundoRetorno(v, limite, pb) {
   const polo = hexParaRgb(cssVar(v < 0 ? "--div-neg" : "--div-pos"));
   return misturar(hexParaRgb(cssVar("--div-mid")), polo, t);
 }
-const DASH_PDF = { solid: [], dash: [2, 1], dot: [0.5, 0.8], dashdot: [2, 1, 0.5, 1], longdash: [3.5, 1.2],
-  longdashdot: [3.5, 1.2, 0.5, 1.2], "5px,2px,1px,2px": [1.8, 0.7, 0.4, 0.7], "4px,2px": [1.4, 0.7] };
+
+function desenharSimboloPDF(doc, simbolo, cx, cy, r) {
+  const poli = (pts) => {
+    const abs = pts.map(([px, py]) => [cx + px * r, cy + py * r]);
+    doc.lines(abs.slice(1).map(([px, py], i) => [px - abs[i][0], py - abs[i][1]]), abs[0][0], abs[0][1], [1, 1], "F", true);
+  };
+  switch (simbolo) {
+    case "circle": doc.circle(cx, cy, r, "F"); break;
+    case "square": doc.rect(cx - r, cy - r, 2 * r, 2 * r, "F"); break;
+    case "triangle-up": poli([[0, -1.1], [1.1, 0.9], [-1.1, 0.9]]); break;
+    case "triangle-down": poli([[0, 1.1], [1.1, -0.9], [-1.1, -0.9]]); break;
+    case "diamond": poli([[0, -1.3], [1.3, 0], [0, 1.3], [-1.3, 0]]); break;
+    case "star": poli([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? 0.5 : 1.3; return [Math.cos(a) * rr, Math.sin(a) * rr]; })); break;
+    case "cross": doc.setLineWidth(0.4); doc.line(cx - r, cy, cx + r, cy); doc.line(cx, cy - r, cx, cy + r); break;
+    default: doc.setLineWidth(0.4); doc.line(cx - r, cy - r, cx + r, cy + r); doc.line(cx + r, cy - r, cx - r, cy + r);
+  }
+}
 
 function desenharAmostra(doc, id, x, y) {
   const e = estiloLinha(id);
   const cor = hexParaRgb(e.color.startsWith("#") ? e.color : cssVar("--text-muted"));
   if (impressao === "pb") {
-    doc.setDrawColor(...cor); doc.setLineWidth(0.5);
-    doc.setLineDashPattern(DASH_PDF[e.dash] || [], 0);
+    const m = marcadorPB(id);
+    doc.setDrawColor(...cor); doc.setFillColor(...cor); doc.setLineWidth(0.35);
     doc.line(x, y, x + 7, y);
-    doc.setLineDashPattern([], 0);
+    desenharSimboloPDF(doc, m.symbol, x + 3.5, y, 0.9);
   } else {
     doc.setFillColor(...cor); doc.rect(x, y - 1.3, 2.6, 2.6, "F");
   }

@@ -26,7 +26,11 @@ const tracoSerie = (id) => ehContexto(id) ? TRACO_CONTEXTO[id] : (TRACO[id] || "
 
 // ---------- impressão: null (tela), "cor" ou "pb"
 let impressao = null;
-const TRACOS_PB = ["solid", "dash", "dot", "dashdot", "longdash", "longdashdot", "5px,2px,1px,2px"];
+// P&B: linhas contínuas em preto/cinza, cada série com um símbolo repetido ao longo da linha.
+// (Tracejados em todas as linhas deixavam a impressão pesada demais para o iOS, que devolvia
+// páginas em branco; símbolos esparsos são leves e se distinguem melhor no papel.)
+const SIMBOLOS_PB = ["circle", "square", "triangle-up", "diamond", "x", "cross", "star", "triangle-down"];
+const CINZAS_PB = ["#000000", "#4d4d4d", "#808080"];
 const DASHARRAY = { solid: "", dash: "6,3", dot: "1.5,2.5", dashdot: "6,3,1.5,3", longdash: "10,4",
   longdashdot: "10,4,1.5,4", "5px,2px,1px,2px": "5,2,1,2", "4px,2px": "4,2" };
 function indiceSerie(id) {
@@ -37,15 +41,35 @@ function estiloLinha(id) {
   if (impressao === "pb") {
     const i = indiceSerie(id);
     const carteira = ultimoResultado.series[i]?.tipo === "carteira";
-    return { color: i < TRACOS_PB.length ? "#000000" : "#555555", dash: TRACOS_PB[i % TRACOS_PB.length], width: carteira ? 2.2 : 1.6 };
+    return { color: CINZAS_PB[i % CINZAS_PB.length], dash: "solid", width: carteira ? 2 : 1.4 };
   }
   return { color: corSerie(id), dash: tracoSerie(id), width: ehContexto(id) ? 1.5 : (id === "carteira" ? 2.5 : 2) };
+}
+function marcadorPB(id, painelPrincipal = true) {
+  const i = indiceSerie(id);
+  const cor = CINZAS_PB[i % CINZAS_PB.length];
+  return { symbol: SIMBOLOS_PB[i % SIMBOLOS_PB.length], size: painelPrincipal ? 7 : 5, color: cor,
+    maxdisplayed: painelPrincipal ? 14 : 10, line: { color: cor, width: 1 } };
+}
+// desenho do símbolo em SVG (para as tabelas), centrado em (cx, cy)
+function simboloSVG(simbolo, cx, cy, r, cor) {
+  const p = (pts) => `<polygon points="${pts.map(([x, y]) => `${(cx + x * r).toFixed(1)},${(cy + y * r).toFixed(1)}`).join(" ")}" fill="${cor}"/>`;
+  switch (simbolo) {
+    case "circle": return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${cor}"/>`;
+    case "square": return p([[-1, -1], [1, -1], [1, 1], [-1, 1]]);
+    case "triangle-up": return p([[0, -1.1], [1.1, 0.9], [-1.1, 0.9]]);
+    case "triangle-down": return p([[0, 1.1], [1.1, -0.9], [-1.1, -0.9]]);
+    case "diamond": return p([[0, -1.3], [1.3, 0], [0, 1.3], [-1.3, 0]]);
+    case "star": return p([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? 0.5 : 1.3; return [Math.cos(a) * rr, Math.sin(a) * rr]; }));
+    case "cross": return `<path d="M${cx - r} ${cy}H${cx + r}M${cx} ${cy - r}V${cy + r}" stroke="${cor}" stroke-width="2"/>`;
+    default: return `<path d="M${cx - r} ${cy - r}L${cx + r} ${cy + r}M${cx + r} ${cy - r}L${cx - r} ${cy + r}" stroke="${cor}" stroke-width="2"/>`;  // x
+  }
 }
 // amostra da série nas tabelas: quadrado colorido na tela; traço com o tracejado no P&B
 function chipHTML(id) {
   if (impressao !== "pb") return `<span class="chip" style="background:${corSerie(id)}"></span>`;
-  const e = estiloLinha(id);
-  return `<svg class="chip-linha" width="26" height="8" aria-hidden="true"><line x1="0" y1="4" x2="26" y2="4" stroke="${e.color}" stroke-width="2" stroke-dasharray="${DASHARRAY[e.dash] ?? ""}"/></svg>`;
+  const e = estiloLinha(id), m = marcadorPB(id);
+  return `<svg class="chip-linha" width="26" height="10" aria-hidden="true"><line x1="0" y1="5" x2="26" y2="5" stroke="${e.color}" stroke-width="1.5"/>${simboloSVG(m.symbol, 13, 5, 3.2, m.color)}</svg>`;
 }
 
 let estado = carregar();
@@ -541,8 +565,9 @@ function desenharGrafico() {
   const poucas = r.series.length <= 4 && !estreito;
 
   const traces = r.series.map((s) => ({
-    x: s.datas, y: valoresDe(s).map(transformar), name: s.nome, type: "scatter", mode: "lines", legendgroup: s.id,
+    x: s.datas, y: valoresDe(s).map(transformar), name: s.nome, type: "scatter", legendgroup: s.id,
     line: estiloLinha(s.id),
+    ...(impressao === "pb" ? { mode: "lines+markers", marker: marcadorPB(s.id) } : { mode: "lines" }),
   }));
   if (emReais && comAportes) {
     traces.push({
@@ -556,8 +581,9 @@ function desenharGrafico() {
     let pico = -Infinity;
     const dd = s.valores.map((v) => { pico = Math.max(pico, v); return (v / pico - 1) * 100; });
     traces.push({
-      x: s.datas, y: dd, name: s.nome, type: "scatter", mode: "lines", legendgroup: s.id, showlegend: false,
+      x: s.datas, y: dd, name: s.nome, type: "scatter", legendgroup: s.id, showlegend: false,
       xaxis: "x", yaxis: "y2", line: { ...estiloLinha(s.id), width: Math.max(estiloLinha(s.id).width - 0.6, 1) },
+      ...(impressao === "pb" ? { mode: "lines+markers", marker: marcadorPB(s.id, false) } : { mode: "lines" }),
     });
   }
   // rótulos diretos no fim das linhas (até 4 séries; a legenda continua presente)

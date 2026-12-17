@@ -32,7 +32,8 @@ Backtest de carteiras de ações, FIIs e ETFs da B3, com interface web.
   aviso de simulação, gráfico, métricas, retornos mensais, correlação e alocação, sempre em tema claro.
   O botão **"Baixar PDF"** gera o mesmo relatório como arquivo, direto no navegador, sem depender da
   impressora instalada (no iPhone, com só uma impressora monocromática, a impressão sairia cinza).
-  A opção **P&B** vale para os dois: troca as cores por tracejados em preto e cinza e marca os meses
+  A opção **P&B** vale para os dois: troca as cores por linhas em preto e cinza, cada uma com um símbolo
+  (●, ■, ▲, ◆…), e marca os meses
   negativos com fundo cinza, para impressoras a laser.
 - **Comentário por IA (opcional)**: o botão "Comentar com IA" pede ao Claude Haiku 5.5 dois ou três
   parágrafos sobre pontos fortes e fracos do resultado (ou da comparação de carteiras), que entram também
