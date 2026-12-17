@@ -675,11 +675,22 @@ async function iniciar() {
   $("bt-comparar").addEventListener("click", compararCarteiras);
   $("bt-imprimir").addEventListener("click", () => {
     prepararImpressao($("imprimir-pb").checked ? "pb" : "cor");
-    setTimeout(() => window.print(), 250);  // dá tempo de o gráfico redesenhar
+    // print() precisa ser chamado dentro do próprio toque: o Safari do iOS ignora a chamada
+    // se ela vier depois de um setTimeout. O redesenho do gráfico acima é síncrono.
+    window.print();
+    // No desktop o print() bloqueia até fechar a janela; no iOS volta na hora. A tela é
+    // restaurada pelo afterprint, pela mudança da mídia "print" ou, em último caso, no
+    // primeiro toque depois que a janela de impressão fechar.
+    setTimeout(() => addEventListener("pointerdown", restaurarDepoisDeImprimir, { once: true }), 1500);
   });
-  // Ctrl+P também funciona: prepara antes e restaura depois
+  // Ctrl+P / "Imprimir" do menu do navegador também funcionam: prepara antes e restaura depois
   addEventListener("beforeprint", () => { if (!impressao) prepararImpressao($("imprimir-pb").checked ? "pb" : "cor"); });
   addEventListener("afterprint", restaurarDepoisDeImprimir);
+  const midiaImpressao = matchMedia("print");
+  midiaImpressao.addEventListener?.("change", (e) => {
+    if (e.matches && !impressao) prepararImpressao($("imprimir-pb").checked ? "pb" : "cor");
+    if (!e.matches) restaurarDepoisDeImprimir();
+  });
   $("bt-exportar-csv").addEventListener("click", () => {
     if (ultimoResultado) exportarCSV(ultimoResultado, { versao: versaoApp, parametros: parametrosDoPedido(ultimoPedido) });
   });
