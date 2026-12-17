@@ -24,6 +24,30 @@ const ehContexto = (id) => emComparacao() && id in TRACO_CONTEXTO;
 const corSerie = (id) => ehContexto(id) ? cssVar("--text-muted") : corDe(id);
 const tracoSerie = (id) => ehContexto(id) ? TRACO_CONTEXTO[id] : (TRACO[id] || "solid");
 
+// ---------- impressão: null (tela), "cor" ou "pb"
+let impressao = null;
+const TRACOS_PB = ["solid", "dash", "dot", "dashdot", "longdash", "longdashdot", "5px,2px,1px,2px"];
+const DASHARRAY = { solid: "", dash: "6,3", dot: "1.5,2.5", dashdot: "6,3,1.5,3", longdash: "10,4",
+  longdashdot: "10,4,1.5,4", "5px,2px,1px,2px": "5,2,1,2", "4px,2px": "4,2" };
+function indiceSerie(id) {
+  const i = (ultimoResultado?.series || []).findIndex((s) => s.id === id);
+  return i < 0 ? 0 : i;
+}
+function estiloLinha(id) {
+  if (impressao === "pb") {
+    const i = indiceSerie(id);
+    const carteira = ultimoResultado.series[i]?.tipo === "carteira";
+    return { color: i < TRACOS_PB.length ? "#000000" : "#555555", dash: TRACOS_PB[i % TRACOS_PB.length], width: carteira ? 2.2 : 1.6 };
+  }
+  return { color: corSerie(id), dash: tracoSerie(id), width: ehContexto(id) ? 1.5 : (id === "carteira" ? 2.5 : 2) };
+}
+// amostra da série nas tabelas: quadrado colorido na tela; traço com o tracejado no P&B
+function chipHTML(id) {
+  if (impressao !== "pb") return `<span class="chip" style="background:${corSerie(id)}"></span>`;
+  const e = estiloLinha(id);
+  return `<svg class="chip-linha" width="26" height="8" aria-hidden="true"><line x1="0" y1="4" x2="26" y2="4" stroke="${e.color}" stroke-width="2" stroke-dasharray="${DASHARRAY[e.dash] ?? ""}"/></svg>`;
+}
+
 let estado = carregar();
 let janelaMax = null;
 let ultimoResultado = null;
@@ -266,6 +290,34 @@ function parametrosDoPedido(p) {
   ];
 }
 
+// ------------------------------------------------------------------ impressão
+function preencherCabecalhoRelatorio() {
+  const r = ultimoResultado;
+  const agora = new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+  const tipo = r.modo === "comparacao" ? "Comparação de carteiras" : "Backtest";
+  $("relatorio-meta").textContent = `${tipo} · ${fmtData(r.periodo.inicio)} a ${fmtData(r.periodo.fim)} · ` +
+    `gerado em ${agora} · versão ${versaoApp}`;
+  $("relatorio-parametros").innerHTML = parametrosDoPedido(ultimoPedido)
+    .map((l) => `<li>${escapar(l.trim().replace(/^- /, ""))}</li>`).join("");
+}
+
+function prepararImpressao(modo) {
+  if (!ultimoResultado) return;
+  impressao = modo;
+  const raiz = document.querySelector(".viz-root");
+  raiz.classList.add("imprimindo");
+  raiz.classList.toggle("imprimindo-pb", modo === "pb");
+  preencherCabecalhoRelatorio();
+  mostrarResultado(ultimoResultado, false);
+}
+
+function restaurarDepoisDeImprimir() {
+  if (!impressao) return;
+  impressao = null;
+  document.querySelector(".viz-root").classList.remove("imprimindo", "imprimindo-pb");
+  if (ultimoResultado) mostrarResultado(ultimoResultado, false);
+}
+
 // ------------------------------------------------------------------ comparação de carteiras
 function desenharListaComparar(lista) {
   const marcadas = new Set(estado.comparar || []);
@@ -350,7 +402,7 @@ function mostrarResultado(r, rolar = true) {
   $("titulo-resultado").textContent = comp ? "Comparação de carteiras" : "Rentabilidade acumulada";
   $("titulo-corr").textContent = comp ? "Correlação entre carteiras" : "Correlação entre ativos";
   $("tb-composicao").innerHTML = comp ? r.series.filter((x) => x.tipo === "carteira").map((x) => `
-    <tr><td><span class="chip" style="background:${corSerie(x.id)}"></span>${escapar(x.nome)}</td>
+    <tr><td>${chipHTML(x.id)}${escapar(x.nome)}</td>
     <td class="composicao">${escapar(r.composicao[x.id] || "")}</td></tr>`).join("") : "";
   document.querySelector(".viz-root").classList.toggle("sem-reais", !r.tem_valor);
   document.querySelector(".viz-root").classList.toggle("com-aportes", !!r.aportes);
@@ -369,7 +421,7 @@ function mostrarResultado(r, rolar = true) {
 
   $("tb-metricas").innerHTML = r.metricas.map((m) => `
     <tr>
-      <td title="${fmtData(m.inicio)} – ${fmtData(m.fim)}"><span class="chip" style="background:${corSerie(m.id)}"></span>${escapar(m.nome)}</td>
+      <td title="${fmtData(m.inicio)} – ${fmtData(m.fim)}">${chipHTML(m.id)}${escapar(m.nome)}</td>
       <td>${fmtData(m.inicio)} – ${fmtData(m.fim)}</td>
       <td class="num">${fmtPct(m.retorno_total)}</td>
       <td class="num">${fmtPct(m.cagr, 2)}</td>
@@ -411,18 +463,18 @@ function desenharGrafico() {
   const valoresDe = (s) => (emReais && comAportes && s.patrimonio ? s.patrimonio : s.valores);
   const rotuloY = emReais ? (comAportes ? "Patrimônio (R$)" : "Valor (R$)") : log ? "Base 100 (escala log)"
     : comAportes ? "Rentabilidade por cotas (%)" : "Rentabilidade acumulada (%)";
-  const estreito = window.innerWidth < 640;
+  const estreito = !impressao && window.innerWidth < 640;
   // rótulos diretos só em tela larga; no celular a legenda basta
   const poucas = r.series.length <= 4 && !estreito;
 
   const traces = r.series.map((s) => ({
     x: s.datas, y: valoresDe(s).map(transformar), name: s.nome, type: "scatter", mode: "lines", legendgroup: s.id,
-    line: { color: corSerie(s.id), width: ehContexto(s.id) ? 1.5 : (s.id === "carteira" ? 2.5 : 2), dash: tracoSerie(s.id) },
+    line: estiloLinha(s.id),
   }));
   if (emReais && comAportes) {
     traces.push({
       x: r.aportes.aportado.datas, y: r.aportes.aportado.valores, name: "Total aportado", type: "scatter",
-      mode: "lines", line: { color: cssVar("--text-muted"), width: 1.5, shape: "hv" }, legendgroup: "aportado",
+      mode: "lines", line: { color: impressao === "pb" ? "#999999" : cssVar("--text-muted"), width: 1.5, shape: "hv" }, legendgroup: "aportado",
     });
   }
   // painel de drawdown: queda desde o último pico (CDI e IPCA quase não caem; ficam de fora)
@@ -432,7 +484,7 @@ function desenharGrafico() {
     const dd = s.valores.map((v) => { pico = Math.max(pico, v); return (v / pico - 1) * 100; });
     traces.push({
       x: s.datas, y: dd, name: s.nome, type: "scatter", mode: "lines", legendgroup: s.id, showlegend: false,
-      xaxis: "x", yaxis: "y2", line: { color: corSerie(s.id), width: ehContexto(s.id) ? 1 : 1.5, dash: tracoSerie(s.id) },
+      xaxis: "x", yaxis: "y2", line: { ...estiloLinha(s.id), width: Math.max(estiloLinha(s.id).width - 0.6, 1) },
     });
   }
   // rótulos diretos no fim das linhas (até 4 séries; a legenda continua presente)
@@ -483,7 +535,13 @@ function desenharGrafico() {
       text: "Drawdown: queda desde o último pico", font: { size: 12, color: texto },
     }],
   };
-  Plotly.react("grafico", traces, layout, { responsive: true, displaylogo: false, locale: "pt-BR", displayModeBar: !estreito,
+  if (impressao) {
+    // folha A4 em pé com margens de 12 mm: ~690 px úteis
+    Object.assign(layout, { width: 690, height: 560, autosize: false });
+    layout.xaxis.rangeselector.visible = false;
+    layout.margin.r = poucas ? 150 : 12;
+  }
+  Plotly.react("grafico", traces, layout, { responsive: !impressao, displaylogo: false, locale: "pt-BR", displayModeBar: !estreito && !impressao,
     modeBarButtonsToRemove: ["lasso2d", "select2d", "autoScale2d"] });
 }
 
@@ -514,8 +572,9 @@ function desenharMensal() {
   const celula = (v, limite, extra = "") => {
     if (v == null) return `<td class="vazio ${extra}">·</td>`;
     const c = corRetorno(v, limite);
-    return `<td class="${c.claro ? "claro" : ""} ${extra}" style="background:${c.fundo}">${fmtPct(v)}</td>`;
+    return `<td class="${c.claro ? "claro" : ""} ${v < 0 ? "negativo" : ""} ${extra}" style="background:${c.fundo}">${fmtPct(v)}</td>`;
   };
+  $("mensal-serie-impressao").textContent = r ? `Série: ${$("sel-mensal").selectedOptions[0]?.textContent || ""}` : "";
   $("tb-mensal").innerHTML = linhas.map((l) => `<tr><td>${l.ano}</td>${l.meses.map((m) => celula(m, 0.08)).join("")}${celula(l.total, 0.3, "col-ano")}</tr>`).join("");
   $("nota-mensal").textContent = r ? `O primeiro mês e o primeiro ano começam em ${fmtData(r.periodo.inicio)}; o último mês vai até ${fmtData(r.periodo.fim)}. Cor mais forte = mês mais distante de zero (satura em ±8% ao mês e ±30% ao ano).` : "";
 }
@@ -584,6 +643,8 @@ async function iniciar() {
     estado.ativos.forEach((a) => { a.peso = ((parseFloat(a.peso) || 0) * 100 / soma).toFixed(2); });
     salvar(); desenharAtivos();
   });
+  $("imprimir-pb").checked = !!estado.imprimirPB;
+  $("imprimir-pb").addEventListener("change", () => { estado.imprimirPB = $("imprimir-pb").checked; salvar(); });
   for (const [id, chave] of [["aporte", "aporte"], ["freq-aporte", "freqAporte"]]) {
     if (estado[chave] != null) $(id).value = estado[chave];
     $(id).addEventListener("change", () => { estado[chave] = $(id).value; salvar(); });
@@ -612,6 +673,13 @@ async function iniciar() {
     salvar(); limitarComparar();
   });
   $("bt-comparar").addEventListener("click", compararCarteiras);
+  $("bt-imprimir").addEventListener("click", () => {
+    prepararImpressao($("imprimir-pb").checked ? "pb" : "cor");
+    setTimeout(() => window.print(), 250);  // dá tempo de o gráfico redesenhar
+  });
+  // Ctrl+P também funciona: prepara antes e restaura depois
+  addEventListener("beforeprint", () => { if (!impressao) prepararImpressao($("imprimir-pb").checked ? "pb" : "cor"); });
+  addEventListener("afterprint", restaurarDepoisDeImprimir);
   $("bt-exportar-csv").addEventListener("click", () => {
     if (ultimoResultado) exportarCSV(ultimoResultado, { versao: versaoApp, parametros: parametrosDoPedido(ultimoPedido) });
   });

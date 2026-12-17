@@ -28,6 +28,10 @@ Backtest de carteiras de ações, FIIs e ETFs da B3, com interface web.
   correlação, alocação (ou composição, na comparação) e um `sobre.txt` com os parâmetros e avisos.
   Gerado no navegador a partir do resultado na tela, no padrão do Excel em português
   (`;` como separador, vírgula decimal, datas dd/mm/aaaa).
+- **Versão para impressão**: botão "Imprimir" (também salva em PDF pelo navegador) gera um relatório
+  em A4 com cabeçalho, parâmetros, aviso de simulação, gráfico, métricas, retornos mensais, correlação
+  e alocação, sempre em tema claro. A opção **P&B** troca as cores por tracejados em preto e cinza e
+  marca os meses negativos com fundo cinza, para impressoras a laser.
 - **Aviso de dados suspeitos** quando a série de um ativo parece ter defeito
   (veja [Qualidade dos dados](#qualidade-dos-dados)).
 - **Carteiras salvas no servidor**: salvar, abrir, salvar como e excluir, com exportação e

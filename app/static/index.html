@@ -122,6 +122,12 @@
     </section>
 
     <section class="card" id="resultado" hidden>
+      <div id="relatorio-cabecalho" class="so-impressao">
+        <p class="relatorio-meta" id="relatorio-meta"></p>
+        <p class="relatorio-aviso">Cálculos apenas simulados, com dados históricos, sem custos, impostos nem lotes.
+          Não são recomendação de compra ou venda; rentabilidade passada não garante rentabilidade futura.</p>
+        <ul class="relatorio-parametros" id="relatorio-parametros"></ul>
+      </div>
       <div class="linha-titulo">
         <h2 id="titulo-resultado">Rentabilidade acumulada</h2>
         <div class="controles">
@@ -130,6 +136,10 @@
             <label id="lb-reais"><input type="radio" name="unidade" value="reais"> R$</label>
           </div>
           <label class="check"><input type="checkbox" id="log"> escala log</label>
+          <span class="grupo-imprimir">
+            <button type="button" id="bt-imprimir" class="leve" title="Abre a impressão do navegador (também salva em PDF)">Imprimir</button>
+            <label class="check" title="Linhas em preto e cinza com tracejados diferentes, sem fundos coloridos (bom para impressora a laser)"><input type="checkbox" id="imprimir-pb"> P&amp;B</label>
+          </span>
           <button type="button" id="bt-exportar-csv" class="leve" title="Baixa um .zip com as séries, métricas, retornos mensais e correlação em CSV">Exportar CSV</button>
         </div>
       </div>
@@ -159,6 +169,7 @@
       <div class="linha-titulo sub-titulo">
         <h3>Retornos mensais</h3>
         <label class="campo inline">Série <select id="sel-mensal"></select></label>
+        <span class="so-impressao" id="mensal-serie-impressao"></span>
       </div>
       <div class="rolagem">
         <table class="mensal">
@@ -168,6 +179,7 @@
         </table>
       </div>
       <p class="nota" id="nota-mensal"></p>
+      <p class="nota so-impressao-pb">Na impressão em preto e branco, as células com fundo cinza são meses (ou anos) negativos.</p>
 
       <div class="linha-titulo sub-titulo">
         <h3 id="titulo-corr">Correlação entre ativos</h3>

@@ -172,3 +172,56 @@ button.leve:disabled { opacity: .4; cursor: default; }
 .resumo-aportes { background: var(--surface-0); border: 1px solid var(--border); border-radius: 6px;
   padding: 8px 12px; margin: 0 0 8px; font-size: .9rem; }
 .com-aportes .metricas th:nth-child(2), .com-aportes .metricas td:nth-child(2) { display: none; }
+
+/* ------------------------------------------------------------ impressão */
+.so-impressao, .so-impressao-pb { display: none; }
+.grupo-imprimir { display: inline-flex; align-items: center; gap: 2px; }
+.chip-linha { display: inline-block; vertical-align: middle; margin-right: 6px; }
+
+@page { size: A4; margin: 12mm; }
+
+/* tema claro forçado ao imprimir (a classe entra no beforeprint, antes de redesenhar o gráfico) */
+.viz-root.imprimindo {
+  color-scheme: light;
+  --surface-0: #ffffff; --surface-1: #ffffff;
+  --text-primary: #0b0b0b; --text-secondary: #52514e; --text-muted: #7a7974;
+  --border: #d9d8d3; --grid: #e6e5e0; --accent: #2a78d6; --erro: #c62f2f; --aviso-bg: #fff6e0;
+  --div-neg: #e34948; --div-mid: #f0efec; --div-pos: #2a78d6;
+  --series-1: #2a78d6; --series-2: #eb6834; --series-3: #1baf7a; --series-4: #eda100;
+  --series-5: #e87ba4; --series-6: #008300; --series-7: #6250d6; --series-8: #e34948;
+}
+
+@media print {
+  .viz-root { background: #fff; padding: 0; min-height: 0; }
+  body { font-size: 11px; }
+  /* imprime fundos (mapas de calor, chips) como na tela */
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  header .sub, #sec-carteira, main > section.card:not(#resultado), .controles, #sel-mensal,
+  .campo.inline, label.check:has(#corr-cmp), .sem-impressao, button { display: none !important; }
+  .so-impressao { display: block; }
+  .imprimindo-pb .so-impressao-pb { display: block; }
+  header { padding: 0 0 4px; }
+  h1 { font-size: 18px; }
+  .card { border: 0; padding: 0; margin: 0 0 8px; }
+  .linha-titulo { margin-bottom: 4px; }
+  #grafico { height: auto !important; }
+  h3, .sub-titulo { break-after: avoid; }
+  table, .avisos li, #grafico, .relatorio-parametros { break-inside: avoid; }
+  .rolagem { overflow: visible; }
+  .mensal { min-width: 0; }
+  .mensal th, .mensal td { font-size: 9px; padding: 3px 1px; }
+  .corr th, .corr td { padding: 4px 6px; font-size: 10px; min-width: 0; }
+  .metricas th, .metricas td, .pesos th, .pesos td, .pesos td.composicao { font-size: 10px; padding: 4px; }
+  .nota { font-size: 9px; }
+  footer { font-size: 9px; padding-top: 6px; }
+  #mensal-serie-impressao { font-weight: 600; }
+  .relatorio-meta { margin: 0 0 4px; color: var(--text-secondary); }
+  .relatorio-aviso { margin: 0 0 6px; font-weight: 600; }
+  .relatorio-parametros { margin: 0 0 8px; padding-left: 18px; }
+  .resumo-aportes { border: 1px solid var(--border); }
+}
+
+/* preto e branco: sem fundos coloridos; mês negativo com fundo cinza; correlação só com números */
+.imprimindo-pb .mensal td, .imprimindo-pb .corr td { background: none !important; color: #000 !important; }
+.imprimindo-pb .mensal td.negativo { background: #dcdcdc !important; }
+.imprimindo-pb .avisos li { background: none; border: 1px solid #999; }
