@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
 import carteiras as salvas
+import comentario
 import metricas
 import motor
 import qualidade
@@ -128,6 +129,7 @@ def healthz():
 def opcoes():
     return {
         "versao": VERSAO,
+        "comentario_ia": comentario.disponivel(),
         "comparativos": [
             {"id": k, "nome": nome, "aproximado": aprox}
             for k, (nome, _, aprox) in fontes.COMPARATIVOS.items()
@@ -499,6 +501,28 @@ def comparar(pedido: PedidoComparacao):
 def _curvas_carteiras(curvas: dict):
     """(nome, série) só das carteiras (ids c0, c1...), na ordem."""
     return [(nome, serie) for id_, (nome, serie) in curvas.items() if id_.startswith("c") and id_[1:].isdigit()]
+
+
+# ---------------------------------------------------------------- comentário por IA
+class PedidoComentario(BaseModel):
+    resumo: dict
+    refazer: bool = False
+
+
+@app.post("/api/comentario")
+def gerar_comentario(pedido: PedidoComentario):
+    try:
+        return comentario.gerar(pedido.resumo, pedido.refazer)
+    except comentario.ComentarioIndisponivel as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except comentario.ComentarioRecusado as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(413, str(exc)) from exc
+    except comentario.ErroAPI as exc:
+        if exc.status == 502:
+            log.warning("erro da API da Anthropic: %s", exc)
+        raise HTTPException(exc.status, str(exc)) from exc
 
 
 # ---------------------------------------------------------------- carteiras salvas
