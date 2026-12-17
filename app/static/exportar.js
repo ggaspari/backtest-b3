@@ -169,6 +169,10 @@ function arquivosDoResultado(r, contexto) {
     "Fontes: Yahoo Finance (preços ajustados), B3 (IFIX, IDIV, SMLL), Banco Central (CDI, IPCA).",
   ];
   if (r.avisos.length) linhasSobre.push("", "Avisos da simulação:", ...r.avisos.map((a) => `  - ${a}`));
+  if (r.comentario) {
+    arquivos.push({ nome: "comentario-ia.txt", texto: BOM + r.comentario.texto.replace(/\n/g, "\r\n")
+      + `\r\n\r\n(Gerado por IA - ${r.comentario.modelo} - a partir dos números desta simulação; pode conter erros e não é recomendação de investimento.)\r\n` });
+  }
   arquivos.push({ nome: "sobre.txt", texto: BOM + linhasSobre.join("\r\n") + "\r\n" });
   return arquivos;
 }

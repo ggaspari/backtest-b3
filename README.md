@@ -34,6 +34,10 @@ Backtest de carteiras de ações, FIIs e ETFs da B3, com interface web.
   impressora instalada (no iPhone, com só uma impressora monocromática, a impressão sairia cinza).
   A opção **P&B** vale para os dois: troca as cores por tracejados em preto e cinza e marca os meses
   negativos com fundo cinza, para impressoras a laser.
+- **Comentário por IA (opcional)**: o botão "Comentar com IA" pede ao Claude Haiku 5.5 dois ou três
+  parágrafos sobre pontos fortes e fracos do resultado (ou da comparação de carteiras), que entram também
+  no PDF, na impressão e no CSV. Só funciona com uma chave da API da Anthropic configurada no servidor
+  (veja [Comentário por IA](#comentário-por-ia)).
 - **Aviso de dados suspeitos** quando a série de um ativo parece ter defeito
   (veja [Qualidade dos dados](#qualidade-dos-dados)).
 - **Carteiras salvas no servidor**: salvar, abrir, salvar como e excluir, com exportação e
@@ -144,6 +148,22 @@ de verdade. O aviso não corrige nada, só indica que o resultado pode estar dis
 for erro da fonte, vale trocar por um ativo equivalente; quando for falta de liquidez, vale
 começar o período mais tarde.
 
+## Comentário por IA
+
+O botão **"Comentar com IA"** é opcional e só aparece ativo quando o servidor tem a variável
+`ANTHROPIC_API_KEY` (crie a chave em [platform.claude.com](https://platform.claude.com)).
+
+- **A chave fica só no servidor.** No CasaOS, preencha `ANTHROPIC_API_KEY` nas configurações do app;
+  não coloque a chave em arquivos do repositório. O navegador nunca recebe a chave.
+- **O que é enviado:** só números agregados do resultado (composição, período, parâmetros, métricas,
+  retornos anuais, correlação e avisos), nada de séries diárias nem dados pessoais. O envio segue a
+  política de dados da API da Anthropic.
+- **Custo:** com o Claude Haiku 5.5, cada comentário custa bem menos de US$ 0,01. O mesmo resultado
+  reaproveita o comentário salvo (sem novo custo); "gerar de novo" força uma nova geração.
+- **Conteúdo:** dois ou três parágrafos sobre pontos fortes e fracos; o modelo é instruído a não fazer
+  recomendação de compra ou venda nem previsões, e a tela avisa que o texto é gerado por IA e pode
+  conter erros.
+
 ## Rodando localmente
 
 ```bash
@@ -179,6 +199,7 @@ services:
       # YAHOO_TIMEOUT: "45"    # segundos por download no Yahoo
       # YAHOO_PARALELO: "3"    # downloads simultâneos no Yahoo
       # PRE_AQUECER: "0"       # não baixar os índices da B3 ao iniciar
+      # ANTHROPIC_API_KEY: "sk-ant-..."  # opcional: ativa o "Comentar com IA"
     volumes:
       - ./data:/data           # cache de cotações e carteiras salvas
     mem_limit: 512m
@@ -197,6 +218,8 @@ docker compose pull && docker compose up -d   # atualiza para a imagem mais nova
 | `YAHOO_TIMEOUT` | `45` | limite de tempo, em segundos, de cada download no Yahoo |
 | `YAHOO_PARALELO` | `3` | máximo de downloads simultâneos no Yahoo |
 | `PRE_AQUECER` | `1` | baixar os índices da B3 em segundo plano ao iniciar (`0` desliga) |
+| `ANTHROPIC_API_KEY` | — | chave da API da Anthropic; sem ela, o "Comentar com IA" fica desligado |
+| `COMENTARIO_MODELO` | `claude-haiku-5-5` | modelo usado no comentário por IA |
 | `TZ` | — | fuso horário dos logs |
 
 O container inicia como root só para passar `/data` para `PUID:PGID` e então roda o servidor
@@ -228,5 +251,7 @@ O cache e as carteiras salvas ficam em `/DATA/AppData/backtest-b3/data`. Para ba
 - `GET /api/carteiras` (lista), `POST /api/carteiras` `{"nome": "...", "dados": {...}}` e
   `GET`/`PUT`/`DELETE /api/carteiras/{id}`: carteiras salvas (veja `DadosCarteira` em
   `app/carteiras.py`).
+- `POST /api/comentario` `{"resumo": {...}, "refazer": false}`: comentário por IA sobre um resumo
+  numérico do resultado (503 se `ANTHROPIC_API_KEY` não estiver configurada).
 - `GET /api/carteiras/exportar` e `POST /api/carteiras/importar`: backup em JSON. Na importação,
   um nome repetido ganha o sufixo " (2)" em vez de sobrescrever.

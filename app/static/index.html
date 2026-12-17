@@ -169,6 +169,16 @@
       </div>
       <p class="nota">Sharpe = excesso de retorno sobre o CDI ÷ volatilidade, anualizados (252 pregões). Drawdown = queda desde o último pico; o máximo é a maior delas no período.</p>
 
+      <div id="sec-comentario" class="comentario sem-comentario">
+        <div class="linha-titulo sub-titulo">
+          <h3>Análise (gerada por IA)</h3>
+          <button type="button" id="bt-comentar" class="leve">Comentar com IA</button>
+        </div>
+        <div id="comentario-texto" class="comentario-texto" hidden></div>
+        <p class="nota" id="comentario-nota">Um parágrafo curto sobre pontos fortes e fracos deste resultado, escrito pelo
+          Claude (Anthropic) a partir dos números da simulação. Só números agregados são enviados.</p>
+      </div>
+
       <div class="linha-titulo sub-titulo">
         <h3>Retornos mensais</h3>
         <label class="campo inline">Série <select id="sel-mensal"></select></label>
