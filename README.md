@@ -213,7 +213,7 @@ services:
       # ANTHROPIC_API_KEY: "sk-ant-..."              # ou pela API, cobrada por uso
     volumes:
       - ./data:/data           # cache de cotações e carteiras salvas
-    mem_limit: 512m
+    mem_limit: 1g
 ```
 
 ```bash

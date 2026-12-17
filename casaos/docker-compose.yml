@@ -24,7 +24,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 512M
+          memory: 1024M   # folga para o Claude Code (Node) do comentário por IA
     x-casaos:
       envs:
         - container: TZ
