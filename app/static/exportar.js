@@ -53,6 +53,10 @@ function montarZip(arquivos) {  // arquivos: [{nome, texto}]
 
 // ---------------------------------------------------------------- CSV pt-BR
 const BOM = "﻿";  // para o Excel reconhecer UTF-8
+// data de hoje no fuso de quem está usando (toISOString é UTC e já vira o dia às 21h no Brasil)
+function dataLocalISO(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 const num = (x, casas = 6) => x == null || !Number.isFinite(x) ? "" : String(Number(x.toFixed(casas))).replace(".", ",");
 const pct = (x) => (x == null ? "" : num(x * 100, 4));
 const dataBR = (iso) => iso ? iso.split("-").reverse().join("/") : "";
@@ -171,7 +175,7 @@ function arquivosDoResultado(r, contexto) {
 
 function exportarCSV(r, contexto = {}) {
   const blob = montarZip(arquivosDoResultado(r, contexto));
-  const nome = `${r.modo === "comparacao" ? "comparacao" : "backtest"}-b3-${new Date().toISOString().slice(0, 10)}.zip`;
+  const nome = `${r.modo === "comparacao" ? "comparacao" : "backtest"}-b3-${dataLocalISO()}.zip`;
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = nome;

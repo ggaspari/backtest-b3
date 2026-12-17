@@ -1,0 +1,227 @@
+"use strict";
+// "Baixar PDF": gera o relatório em PDF no navegador (jsPDF + autotable), colorido ou P&B,
+// sem depender da impressora instalada (no iOS, impressora monocromática deixava tudo cinza).
+
+const LIBS_PDF = [
+  "https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js",
+  "https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js",
+];
+let libsPdfCarregadas = null;
+
+function carregarScript(url) {
+  return new Promise((ok, falha) => {
+    const s = document.createElement("script");
+    s.src = url; s.onload = ok; s.onerror = () => falha(new Error(`não foi possível carregar ${url}`));
+    document.head.append(s);
+  });
+}
+function carregarLibsPdf() {
+  libsPdfCarregadas ??= LIBS_PDF.reduce((p, u) => p.then(() => carregarScript(u)), Promise.resolve());
+  return libsPdfCarregadas;
+}
+
+// as fontes padrão do PDF (Helvetica) só têm Latin-1: troca o que ficaria em branco
+const latin1 = (t) => String(t ?? "").replace(/≈/g, "~").replace(/[−–—]/g, "-").replace(/×/g, "x")
+  .replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[^\x00-\xff]/g, "?");
+
+function hexParaRgb(h) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(h).trim());
+  if (!m) return [0, 0, 0];
+  const n = parseInt(m[1], 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+const misturar = (a, b, t) => a.map((x, i) => Math.round(x + (b[i] - x) * t));
+// mesma escala divergente da tela: vermelho < 0 < azul, cinza claro no zero
+function fundoRetorno(v, limite, pb) {
+  if (v == null) return null;
+  if (pb) return v < 0 ? [220, 220, 220] : null;
+  const t = Math.min(Math.abs(v) / limite, 1);
+  const polo = hexParaRgb(cssVar(v < 0 ? "--div-neg" : "--div-pos"));
+  return misturar(hexParaRgb(cssVar("--div-mid")), polo, t);
+}
+const DASH_PDF = { solid: [], dash: [2, 1], dot: [0.5, 0.8], dashdot: [2, 1, 0.5, 1], longdash: [3.5, 1.2],
+  longdashdot: [3.5, 1.2, 0.5, 1.2], "5px,2px,1px,2px": [1.8, 0.7, 0.4, 0.7], "4px,2px": [1.4, 0.7] };
+
+function desenharAmostra(doc, id, x, y) {
+  const e = estiloLinha(id);
+  const cor = hexParaRgb(e.color.startsWith("#") ? e.color : cssVar("--text-muted"));
+  if (impressao === "pb") {
+    doc.setDrawColor(...cor); doc.setLineWidth(0.5);
+    doc.setLineDashPattern(DASH_PDF[e.dash] || [], 0);
+    doc.line(x, y, x + 7, y);
+    doc.setLineDashPattern([], 0);
+  } else {
+    doc.setFillColor(...cor); doc.rect(x, y - 1.3, 2.6, 2.6, "F");
+  }
+}
+
+async function gerarPDF(r, pb) {
+  await carregarLibsPdf();
+  prepararImpressao(pb ? "pb" : "cor");  // tema claro, estilos P&B e gráfico na largura da folha
+  try {
+    const gd = document.getElementById("grafico");
+    const img = await Plotly.toImage(gd, { format: "png", width: 690, height: 560, scale: 2.5 });
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ unit: "mm", format: "a4" });
+    const M = 12, L = 210 - 2 * M;
+    let y = M;
+    const texto = (t, { tam = 9, negrito = false, cor = [11, 11, 11], recuo = 0, espaco = 1.2 } = {}) => {
+      doc.setFont("helvetica", negrito ? "bold" : "normal"); doc.setFontSize(tam); doc.setTextColor(...cor);
+      const linhas = doc.splitTextToSize(latin1(t), L - recuo);
+      if (y + linhas.length * tam * 0.42 > 297 - M - 8) { doc.addPage(); y = M; }
+      doc.text(linhas, M + recuo, y + tam * 0.35);
+      y += linhas.length * tam * 0.42 + espaco;
+    };
+    const cinza = [82, 81, 78];
+
+    // cabeçalho
+    texto("Backtest de carteira B3", { tam: 16, negrito: true, espaco: 1.5 });
+    texto($("relatorio-meta").textContent, { tam: 8.5, cor: cinza, espaco: 2 });
+    texto("Cálculos apenas simulados, com dados históricos, sem custos, impostos nem lotes. Não são recomendação "
+      + "de compra ou venda; rentabilidade passada não garante rentabilidade futura.", { tam: 8.5, negrito: true, espaco: 2 });
+    for (const p of parametrosDoPedido(ultimoPedido)) texto(`- ${p.trim().replace(/^- /, "")}`, { tam: 8.5, recuo: 2, espaco: 0.6 });
+    y += 1.5;
+    if (r.aportes) texto($("resumo-aportes").textContent.replace(/\s+/g, " ").trim(), { tam: 8.5, espaco: 1.5 });
+    for (const a of r.avisos) texto(`Aviso: ${a}`, { tam: 7.5, cor: cinza, espaco: 0.8 });
+
+    // gráfico
+    const altura = L * 560 / 690;
+    if (y + altura > 297 - M - 8) { doc.addPage(); y = M; }
+    doc.addImage(img, "PNG", M, y, L, altura, undefined, "FAST");
+    y += altura + 4;
+
+    const estiloTabela = {
+      theme: "plain", margin: { left: M, right: M, bottom: M + 6 },
+      styles: { font: "helvetica", fontSize: 7.5, cellPadding: 1.2, textColor: [11, 11, 11], lineColor: [217, 216, 211] },
+      headStyles: { fontStyle: "bold", textColor: [82, 81, 78], lineWidth: { bottom: 0.2 } },
+      bodyStyles: { lineWidth: { bottom: 0.1 } },
+    };
+    const titulo = (t) => {
+      if (y > 297 - M - 30) { doc.addPage(); y = M; }
+      texto(t, { tam: 11, negrito: true, espaco: 1 });
+    };
+    const depois = () => { y = doc.lastAutoTable.finalY + 5; };
+    // no autotable o columnStyles só vale para o corpo: alinha o cabeçalho junto
+    const alinharCabecalho = (colunas) => (d) => { if (d.section === "head" && colunas.includes(d.column.index)) d.cell.styles.halign = "right"; };
+
+    // métricas (com a amostra de cor/tracejado de cada série)
+    titulo("Métricas");
+    const comAportes = !!r.aportes;
+    const cab = ["", "Retorno total", "Ao ano", "Volatilidade a.a.", "Sharpe", "Drawdown máx.",
+      ...(comAportes ? ["Aportado", "Patrimônio final", "Lucro", "TIR a.a."] : r.tem_valor ? ["Valor final"] : [])];
+    doc.autoTable({
+      ...estiloTabela, startY: y, head: [cab.map(latin1)],
+      body: r.metricas.map((m) => [m.nome, fmtPct(m.retorno_total), fmtPct(m.cagr, 2), fmtPct(m.volatilidade),
+        fmtNum(m.sharpe), fmtPct(m.max_drawdown),
+        ...(comAportes ? [fmtReais(m.total_aportado), fmtReais(m.patrimonio_final), fmtReais(m.lucro), fmtPct(m.tir, 2)]
+          : r.tem_valor ? [fmtReais(m.valor_final)] : [])].map(latin1)),
+      columnStyles: Object.fromEntries(cab.map((_, i) => [i, i ? { halign: "right" } : { cellPadding: { left: 9.5, top: 1.2, bottom: 1.2, right: 1.2 } }])),
+      didParseCell: alinharCabecalho(cab.map((_, i) => i).slice(1)),
+      didDrawCell: (d) => { if (d.section === "body" && d.column.index === 0) desenharAmostra(doc, r.metricas[d.row.index].id, d.cell.x + 1, d.cell.y + d.cell.height / 2); },
+    });
+    depois();
+    texto("Período: " + `${fmtData(r.periodo.inicio)} a ${fmtData(r.periodo.fim)}. Sharpe = excesso de retorno sobre o CDI ÷ volatilidade, `
+      + "anualizados (252 pregões). Drawdown = queda desde o último pico.", { tam: 7, cor: cinza, espaco: 3 });
+
+    // retornos mensais da série escolhida
+    const idMensal = $("sel-mensal").value;
+    const linhas = r.mensais[idMensal] || [];
+    if (linhas.length) {
+      titulo(`Retornos mensais - ${$("sel-mensal").selectedOptions[0]?.textContent || ""}`);
+      const meses = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+      doc.autoTable({
+        ...estiloTabela, startY: y, head: [["Ano", ...meses, "Ano"]],
+        body: linhas.map((l) => [String(l.ano), ...l.meses.map((v) => (v == null ? "·" : fmtPct(v))), fmtPct(l.total)]),
+        styles: { ...estiloTabela.styles, fontSize: 6.5, halign: "center", cellPadding: 0.9 },
+        columnStyles: { 0: { fontStyle: "bold", halign: "left" }, 13: { fontStyle: "bold" } },
+        didParseCell: (d) => {
+          if (d.section !== "body" || d.column.index === 0) return;
+          const l = linhas[d.row.index];
+          const v = d.column.index === 13 ? l.total : l.meses[d.column.index - 1];
+          const f = fundoRetorno(v, d.column.index === 13 ? 0.3 : 0.08, pb);
+          if (f) d.cell.styles.fillColor = f;
+          if (!pb && v != null && Math.min(Math.abs(v) / (d.column.index === 13 ? 0.3 : 0.08), 1) > 0.8) d.cell.styles.textColor = [255, 255, 255];
+        },
+      });
+      depois();
+      texto(pb ? "Células com fundo cinza: meses (ou anos) negativos." : "Cor mais forte = mais distante de zero (satura em ±8% ao mês e ±30% ao ano).",
+        { tam: 7, cor: cinza, espaco: 3 });
+    }
+
+    // correlação
+    const c = r.correlacao;
+    const incluir = $("corr-cmp").checked;
+    const idx = c ? c.nomes.map((_, i) => i).filter((i) => incluir || c.ativos.includes(c.nomes[i])) : [];
+    if (idx.length >= 2) {
+      titulo(r.modo === "comparacao" ? "Correlação entre carteiras" : "Correlação entre ativos");
+      doc.autoTable({
+        ...estiloTabela, startY: y, tableWidth: "wrap", head: [["", ...idx.map((j) => latin1(c.nomes[j]))]],
+        body: idx.map((i) => [latin1(c.nomes[i]), ...idx.map((j) => (i === j ? "1,00" : c.matriz[i][j] == null ? "-" : fmtNum(c.matriz[i][j])))]),
+        styles: { ...estiloTabela.styles, halign: "center" },
+        columnStyles: { 0: { fontStyle: "bold", halign: "left" } },
+        didParseCell: (d) => {
+          if (pb || d.section !== "body" || d.column.index === 0) return;
+          const i = idx[d.row.index], j = idx[d.column.index - 1];
+          if (i === j || c.matriz[i][j] == null) return;
+          d.cell.styles.fillColor = fundoRetorno(c.matriz[i][j], 1, false);
+        },
+      });
+      depois();
+    }
+
+    // alocação ou composição
+    if (r.modo === "comparacao") {
+      titulo("Composição");
+      const cart = r.series.filter((s) => s.tipo === "carteira");
+      doc.autoTable({
+        ...estiloTabela, startY: y, head: [["Carteira", "Ativos e rebalanceamento"]],
+        body: cart.map((s) => [latin1(s.nome), latin1(r.composicao[s.id] || "")]),
+        columnStyles: { 0: { cellPadding: { left: 9.5, top: 1.2, bottom: 1.2, right: 1.2 } } },
+        didDrawCell: (d) => { if (d.section === "body" && d.column.index === 0) desenharAmostra(doc, cart[d.row.index].id, d.cell.x + 1, d.cell.y + d.cell.height / 2); },
+      });
+    } else {
+      titulo("Alocação");
+      doc.autoTable({
+        ...estiloTabela, startY: y, tableWidth: 110, head: [["Ativo", "Peso inicial", "Peso final"]],
+        body: r.pesos.map((p) => [p.ticker, fmtPct(p.inicial), fmtPct(p.final)]),
+        columnStyles: { 1: { halign: "right" }, 2: { halign: "right" } },
+        didParseCell: alinharCabecalho([1, 2]),
+      });
+    }
+
+    // rodapé em todas as páginas
+    const total = doc.getNumberOfPages();
+    for (let i = 1; i <= total; i++) {
+      doc.setPage(i); doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(...cinza);
+      doc.text(latin1("Simulação teórica: frações de ação permitidas, sem custos nem impostos; JCP pelo valor bruto. "
+        + "Fontes: Yahoo Finance, B3, Banco Central."), M, 297 - M + 2);
+      doc.text(`${i}/${total}`, 210 - M, 297 - M + 2, { align: "right" });
+    }
+    return doc;
+  } finally {
+    restaurarDepoisDeImprimir();
+  }
+}
+
+async function baixarPDF() {
+  const r = ultimoResultado;
+  if (!r) return;
+  const bt = $("bt-pdf"), aviso = $("pdf-pronto");
+  bt.disabled = true; bt.textContent = "Gerando PDF…"; aviso.hidden = true;
+  try {
+    const pb = $("imprimir-pb").checked;
+    const doc = await gerarPDF(r, pb);
+    const nome = `${r.modo === "comparacao" ? "comparacao" : "backtest"}-b3-${dataLocalISO()}${pb ? "-pb" : ""}.pdf`;
+    const blob = doc.output("blob");
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = nome; document.body.append(a); a.click(); a.remove();
+    // se o navegador barrar o download automático (iOS), o link abaixo funciona com um toque
+    aviso.href = url; aviso.download = nome; aviso.hidden = false;
+    setTimeout(() => { aviso.hidden = true; URL.revokeObjectURL(url); }, 120000);
+  } catch (e) {
+    $("erro-pdf").textContent = `Não foi possível gerar o PDF: ${e.message}`;
+  } finally {
+    bt.disabled = false; bt.textContent = "Baixar PDF";
+  }
+}

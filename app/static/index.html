@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="style.css">
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8" defer></script>
   <script src="exportar.js" defer></script>
+  <script src="pdf.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -138,11 +139,13 @@
           <label class="check"><input type="checkbox" id="log"> escala log</label>
           <span class="grupo-imprimir">
             <button type="button" id="bt-imprimir" class="leve" title="Abre a impressão do navegador (também salva em PDF)">Imprimir</button>
+            <button type="button" id="bt-pdf" class="leve" title="Gera o relatório em PDF no navegador (colorido, ou P&amp;B com a caixa marcada) e baixa">Baixar PDF</button>
             <label class="check" title="Linhas em preto e cinza com tracejados diferentes, sem fundos coloridos (bom para impressora a laser)"><input type="checkbox" id="imprimir-pb"> P&amp;B</label>
           </span>
           <button type="button" id="bt-exportar-csv" class="leve" title="Baixa um .zip com as séries, métricas, retornos mensais e correlação em CSV">Exportar CSV</button>
         </div>
       </div>
+      <p class="sem-impressao pdf-status"><a id="pdf-pronto" hidden>PDF pronto: toque para abrir</a><span id="erro-pdf" class="erro"></span></p>
       <p id="resumo-aportes" class="resumo-aportes" hidden></p>
       <ul id="avisos" class="avisos"></ul>
       <div id="grafico"></div>

@@ -673,6 +673,7 @@ async function iniciar() {
     salvar(); limitarComparar();
   });
   $("bt-comparar").addEventListener("click", compararCarteiras);
+  $("bt-pdf").addEventListener("click", () => { $("erro-pdf").textContent = ""; baixarPDF(); });
   $("bt-imprimir").addEventListener("click", () => {
     prepararImpressao($("imprimir-pb").checked ? "pb" : "cor");
     // print() precisa ser chamado dentro do próprio toque: o Safari do iOS ignora a chamada

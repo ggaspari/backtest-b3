@@ -225,3 +225,6 @@ button.leve:disabled { opacity: .4; cursor: default; }
 .imprimindo-pb .mensal td, .imprimindo-pb .corr td { background: none !important; color: #000 !important; }
 .imprimindo-pb .mensal td.negativo { background: #dcdcdc !important; }
 .imprimindo-pb .avisos li { background: none; border: 1px solid #999; }
+.pdf-status { margin: 0; text-align: right; }
+.pdf-status:has(a[hidden]):has(#erro-pdf:empty) { display: none; }
+#pdf-pronto { color: var(--accent); font-weight: 600; }
