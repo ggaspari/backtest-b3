@@ -358,13 +358,13 @@ function desenharComentario() {
   const c = r?.comentario;
   $("sec-comentario").classList.toggle("sem-comentario", !c);
   bt.disabled = !comentarioDisponivel;
-  bt.title = comentarioDisponivel ? "Gera 2 a 3 parágrafos com o Claude Haiku" : "Desligado: configure ANTHROPIC_API_KEY no servidor";
+  bt.title = comentarioDisponivel ? "Gera 2 a 3 parágrafos com o Claude Haiku" : "Desligado: configure CLAUDE_CODE_OAUTH_TOKEN ou ANTHROPIC_API_KEY no servidor";
   bt.hidden = !!c;
   caixa.hidden = !c;
   if (!c) {
     nota.textContent = comentarioDisponivel
       ? "Dois ou três parágrafos sobre pontos fortes e fracos deste resultado, escritos pelo Claude (Anthropic) a partir dos números da simulação. Só números agregados são enviados."
-      : "Desligado neste servidor: para ativar, configure a variável ANTHROPIC_API_KEY no app (veja o README).";
+      : "Desligado neste servidor: para ativar, configure CLAUDE_CODE_OAUTH_TOKEN (sua assinatura do Claude, gerado com `claude setup-token`) ou ANTHROPIC_API_KEY no app (veja o README).";
     return;
   }
   caixa.innerHTML = c.texto.split(/\n\s*\n/).map((par) => `<p>${escapar(par)}</p>`).join("");

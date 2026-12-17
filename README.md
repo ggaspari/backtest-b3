@@ -36,8 +36,8 @@ Backtest de carteiras de ações, FIIs e ETFs da B3, com interface web.
   negativos com fundo cinza, para impressoras a laser.
 - **Comentário por IA (opcional)**: o botão "Comentar com IA" pede ao Claude Haiku 5.5 dois ou três
   parágrafos sobre pontos fortes e fracos do resultado (ou da comparação de carteiras), que entram também
-  no PDF, na impressão e no CSV. Só funciona com uma chave da API da Anthropic configurada no servidor
-  (veja [Comentário por IA](#comentário-por-ia)).
+  no PDF, na impressão e no CSV. Funciona com a sua assinatura do Claude (token do `claude setup-token`)
+  ou com uma chave da API da Anthropic (veja [Comentário por IA](#comentário-por-ia)).
 - **Aviso de dados suspeitos** quando a série de um ativo parece ter defeito
   (veja [Qualidade dos dados](#qualidade-dos-dados)).
 - **Carteiras salvas no servidor**: salvar, abrir, salvar como e excluir, com exportação e
@@ -150,16 +150,26 @@ começar o período mais tarde.
 
 ## Comentário por IA
 
-O botão **"Comentar com IA"** é opcional e só aparece ativo quando o servidor tem a variável
-`ANTHROPIC_API_KEY` (crie a chave em [platform.claude.com](https://platform.claude.com)).
+O botão **"Comentar com IA"** é opcional e só aparece ativo quando o servidor tem uma destas variáveis:
 
-- **A chave fica só no servidor.** No CasaOS, preencha `ANTHROPIC_API_KEY` nas configurações do app;
-  não coloque a chave em arquivos do repositório. O navegador nunca recebe a chave.
+| Variável | Como funciona | Custo |
+|---|---|---|
+| `CLAUDE_CODE_OAUTH_TOKEN` | o servidor roda o próprio [Claude Code](https://code.claude.com) (`claude -p`, sem ferramentas) com a sua assinatura do Claude, como o Quad Board | entra no limite da assinatura |
+| `ANTHROPIC_API_KEY` | chama a API da Anthropic pelo SDK oficial | cobrado por uso (bem menos de US$ 0,01 por comentário) |
+
+Se as duas existirem, a assinatura tem prioridade. Para gerar o token, rode `claude setup-token` num
+computador com o Claude Code instalado, faça o login e copie o token (começa com `sk-ant-oat01-`). A chave
+da API se cria em [platform.claude.com](https://platform.claude.com), onde também dá para definir um
+limite de gasto mensal.
+
+- **O token e a chave ficam só no servidor.** No CasaOS, preencha a variável nas configurações do app;
+  não coloque nenhum dos dois em arquivos do repositório. O navegador nunca os recebe. O token da
+  assinatura é usado só pelo Claude Code, nunca direto na API.
 - **O que é enviado:** só números agregados do resultado (composição, período, parâmetros, métricas,
   retornos anuais, correlação e avisos), nada de séries diárias nem dados pessoais. O envio segue a
   política de dados da API da Anthropic.
-- **Custo:** com o Claude Haiku 5.5, cada comentário custa bem menos de US$ 0,01. O mesmo resultado
-  reaproveita o comentário salvo (sem novo custo); "gerar de novo" força uma nova geração.
+- **Cache:** o mesmo resultado reaproveita o comentário salvo (sem novo uso da assinatura nem custo);
+  "gerar de novo" força uma nova geração.
 - **Conteúdo:** dois ou três parágrafos sobre pontos fortes e fracos; o modelo é instruído a não fazer
   recomendação de compra ou venda nem previsões, e a tela avisa que o texto é gerado por IA e pode
   conter erros.
@@ -199,7 +209,8 @@ services:
       # YAHOO_TIMEOUT: "45"    # segundos por download no Yahoo
       # YAHOO_PARALELO: "3"    # downloads simultâneos no Yahoo
       # PRE_AQUECER: "0"       # não baixar os índices da B3 ao iniciar
-      # ANTHROPIC_API_KEY: "sk-ant-..."  # opcional: ativa o "Comentar com IA"
+      # CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-..."  # opcional: "Comentar com IA" pela assinatura
+      # ANTHROPIC_API_KEY: "sk-ant-..."              # ou pela API, cobrada por uso
     volumes:
       - ./data:/data           # cache de cotações e carteiras salvas
     mem_limit: 512m
@@ -218,8 +229,10 @@ docker compose pull && docker compose up -d   # atualiza para a imagem mais nova
 | `YAHOO_TIMEOUT` | `45` | limite de tempo, em segundos, de cada download no Yahoo |
 | `YAHOO_PARALELO` | `3` | máximo de downloads simultâneos no Yahoo |
 | `PRE_AQUECER` | `1` | baixar os índices da B3 em segundo plano ao iniciar (`0` desliga) |
-| `ANTHROPIC_API_KEY` | — | chave da API da Anthropic; sem ela, o "Comentar com IA" fica desligado |
-| `COMENTARIO_MODELO` | `claude-haiku-5-5` | modelo usado no comentário por IA |
+| `CLAUDE_CODE_OAUTH_TOKEN` | — | token da assinatura do Claude (`claude setup-token`) para o "Comentar com IA" |
+| `ANTHROPIC_API_KEY` | — | chave da API da Anthropic, alternativa ao token (cobrada por uso) |
+| `COMENTARIO_MODELO` | `claude-haiku-5-5` | modelo do comentário pela API |
+| `COMENTARIO_MODELO_CLAUDE_CODE` | `haiku` | modelo do comentário pelo Claude Code (alias do Haiku atual) |
 | `TZ` | — | fuso horário dos logs |
 
 O container inicia como root só para passar `/data` para `PUID:PGID` e então roda o servidor
@@ -252,6 +265,6 @@ O cache e as carteiras salvas ficam em `/DATA/AppData/backtest-b3/data`. Para ba
   `GET`/`PUT`/`DELETE /api/carteiras/{id}`: carteiras salvas (veja `DadosCarteira` em
   `app/carteiras.py`).
 - `POST /api/comentario` `{"resumo": {...}, "refazer": false}`: comentário por IA sobre um resumo
-  numérico do resultado (503 se `ANTHROPIC_API_KEY` não estiver configurada).
+  numérico do resultado (503 se nem `CLAUDE_CODE_OAUTH_TOKEN` nem `ANTHROPIC_API_KEY` estiverem configurados).
 - `GET /api/carteiras/exportar` e `POST /api/carteiras/importar`: backup em JSON. Na importação,
   um nome repetido ganha o sufixo " (2)" em vez de sobrescrever.

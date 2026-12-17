@@ -11,7 +11,8 @@ services:
       PUID: "1000"
       PGID: "1000"
       TZ: America/Sao_Paulo
-      ANTHROPIC_API_KEY: ""   # opcional: chave da API da Anthropic para o "Comentar com IA"
+      CLAUDE_CODE_OAUTH_TOKEN: ""   # opcional: "Comentar com IA" pela sua assinatura (claude setup-token)
+      ANTHROPIC_API_KEY: ""         # opcional: ou pela API da Anthropic, cobrada por uso
     ports:
       - target: 8000
         published: "8086"
@@ -30,6 +31,10 @@ services:
           description:
             en_us: Time zone
             pt_br: Fuso horário
+        - container: CLAUDE_CODE_OAUTH_TOKEN
+          description:
+            en_us: Optional - Claude subscription token (claude setup-token) for the AI commentary
+            pt_br: Opcional - token da assinatura do Claude (claude setup-token) para o comentário por IA
         - container: ANTHROPIC_API_KEY
           description:
             en_us: Optional Anthropic API key for the AI commentary (Claude Haiku)

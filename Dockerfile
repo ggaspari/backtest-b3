@@ -1,8 +1,20 @@
+# Node vem da imagem oficial (o nodejs/npm do Debian puxa centenas de dependências)
+FROM node:22-slim AS node
+
 FROM python:3.12-slim
+
+# Node + Claude Code: o comentário por IA pode rodar `claude -p` com a assinatura do
+# usuário (CLAUDE_CODE_OAUTH_TOKEN), como o Quad Board. Sem o token, nada disso é usado.
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && npm install -g @anthropic-ai/claude-code \
+    && npm cache clean --force
 
 ARG APP_VERSION=dev
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
-    PORT=8000 DATA_DIR=/data PUID=1000 PGID=1000 APP_VERSION=${APP_VERSION}
+    PORT=8000 DATA_DIR=/data PUID=1000 PGID=1000 APP_VERSION=${APP_VERSION} \
+    DISABLE_AUTOUPDATER=1
 
 WORKDIR /app
 COPY requirements.txt /tmp/requirements.txt
