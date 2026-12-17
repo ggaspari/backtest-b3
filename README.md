@@ -34,7 +34,9 @@ Backtest de carteiras de ações, FIIs e ETFs da B3, com interface web.
   impressora instalada (no iPhone, com só uma impressora monocromática, a impressão sairia cinza).
   A opção **P&B** vale para os dois: troca as cores por linhas em preto e cinza, cada uma com um símbolo
   (●, ■, ▲, ◆…), e marca os meses
-  negativos com fundo cinza, para impressoras a laser.
+  negativos com fundo cinza, para impressoras a laser. No iPhone/iPad, a impressão em P&B pode sair em
+  branco; nesse caso use o "Baixar PDF", que funciona em qualquer aparelho. No papel e no PDF, os
+  retornos mensais aparecem para cada carteira (na comparação, uma tabela por carteira).
 - **Comentário por IA (opcional)**: o botão "Comentar com IA" pede ao Claude Haiku 5.5 dois ou três
   parágrafos sobre pontos fortes e fracos do resultado (ou da comparação de carteiras), que entram também
   no PDF, na impressão e no CSV. Funciona com a sua assinatura do Claude (token do `claude setup-token`)

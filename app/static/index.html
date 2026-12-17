@@ -140,12 +140,13 @@
           <span class="grupo-imprimir">
             <button type="button" id="bt-imprimir" class="leve" title="Abre a impressão do navegador (também salva em PDF)">Imprimir</button>
             <button type="button" id="bt-pdf" class="leve" title="Gera o relatório em PDF no navegador (colorido, ou P&amp;B com a caixa marcada) e baixa">Baixar PDF</button>
-            <label class="check" title="Linhas em preto e cinza com tracejados diferentes, sem fundos coloridos (bom para impressora a laser)"><input type="checkbox" id="imprimir-pb"> P&amp;B</label>
+            <label class="check" title="Linhas em preto e cinza com símbolos, sem fundos coloridos (bom para impressora a laser). No iPhone/iPad, prefira Baixar PDF em P&amp;B."><input type="checkbox" id="imprimir-pb"> P&amp;B</label>
           </span>
           <button type="button" id="bt-exportar-csv" class="leve" title="Baixa um .zip com as séries, métricas, retornos mensais e correlação em CSV">Exportar CSV</button>
         </div>
       </div>
-      <p class="sem-impressao pdf-status"><a id="pdf-pronto" hidden>PDF pronto: toque para abrir</a><span id="erro-pdf" class="erro"></span></p>
+      <p class="sem-impressao pdf-status"><span id="aviso-pb" class="nota" hidden>Em P&amp;B, a impressão pode sair em branco no
+        iPhone/iPad; nesse caso, use “Baixar PDF”.</span><a id="pdf-pronto" hidden>PDF pronto: toque para abrir</a><span id="erro-pdf" class="erro"></span></p>
       <p id="resumo-aportes" class="resumo-aportes" hidden></p>
       <ul id="avisos" class="avisos"></ul>
       <div id="grafico"></div>
@@ -179,12 +180,13 @@
           Claude (Anthropic) a partir dos números da simulação. Só números agregados são enviados.</p>
       </div>
 
-      <div class="linha-titulo sub-titulo">
+      <div class="linha-titulo sub-titulo so-tela">
         <h3>Retornos mensais</h3>
         <label class="campo inline">Série <select id="sel-mensal"></select></label>
-        <span class="so-impressao" id="mensal-serie-impressao"></span>
       </div>
-      <div class="rolagem">
+      <!-- na impressão entra uma tabela por carteira (não dá para trocar a série no papel) -->
+      <div id="mensais-impressao" class="so-impressao"></div>
+      <div class="rolagem so-tela">
         <table class="mensal">
           <thead><tr><th>Ano</th><th>Jan</th><th>Fev</th><th>Mar</th><th>Abr</th><th>Mai</th><th>Jun</th>
             <th>Jul</th><th>Ago</th><th>Set</th><th>Out</th><th>Nov</th><th>Dez</th><th class="col-ano">Ano</th></tr></thead>

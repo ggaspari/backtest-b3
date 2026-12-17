@@ -146,17 +146,18 @@ async function gerarPDF(r, pb) {
         + "recomendação de investimento.", { tam: 7, cor: cinza, espaco: 3 });
     }
 
-    // retornos mensais da série escolhida
-    const idMensal = $("sel-mensal").value;
-    const linhas = r.mensais[idMensal] || [];
-    if (linhas.length) {
-      titulo(`Retornos mensais - ${$("sel-mensal").selectedOptions[0]?.textContent || ""}`);
-      const meses = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+    // retornos mensais: uma tabela por carteira (no papel não dá para trocar a série)
+    const meses = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+    const comMensais = seriesMensaisImpressao(r);
+    comMensais.forEach((serie, n) => {
+      const linhas = r.mensais[serie.id];
+      titulo(`Retornos mensais - ${serie.nome}`);
       doc.autoTable({
         ...estiloTabela, startY: y, head: [["Ano", ...meses, "Ano"]],
         body: linhas.map((l) => [String(l.ano), ...l.meses.map((v) => (v == null ? "·" : fmtPct(v))), fmtPct(l.total)]),
         styles: { ...estiloTabela.styles, fontSize: 6.5, halign: "center", cellPadding: 0.9 },
         columnStyles: { 0: { fontStyle: "bold", halign: "left" }, 13: { fontStyle: "bold" } },
+        rowPageBreak: "avoid",
         didParseCell: (d) => {
           if (d.section !== "body" || d.column.index === 0) return;
           const l = linhas[d.row.index];
@@ -167,9 +168,11 @@ async function gerarPDF(r, pb) {
         },
       });
       depois();
-      texto(pb ? "Células com fundo cinza: meses (ou anos) negativos." : "Cor mais forte = mais distante de zero (satura em ±8% ao mês e ±30% ao ano).",
-        { tam: 7, cor: cinza, espaco: 3 });
-    }
+      if (n === comMensais.length - 1) {
+        texto(pb ? "Células com fundo cinza: meses (ou anos) negativos." : "Cor mais forte = mais distante de zero (satura em ±8% ao mês e ±30% ao ano).",
+          { tam: 7, cor: cinza, espaco: 3 });
+      }
+    });
 
     // correlação
     const c = r.correlacao;

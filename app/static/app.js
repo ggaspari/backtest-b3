@@ -664,18 +664,29 @@ function corRetorno(r, limite) {
   return { fundo: `color-mix(in oklab, ${polo} ${Math.round(t * 100)}%, var(--div-mid))`, claro: t > 0.8 };
 }
 
-function desenharMensal() {
-  const r = ultimoResultado;
-  const id = $("sel-mensal").value;
-  const linhas = (r && r.mensais[id]) || [];
+const CAB_MENSAL = `<thead><tr><th>Ano</th>${["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"]
+  .map((m) => `<th>${m}</th>`).join("")}<th class="col-ano">Ano</th></tr></thead>`;
+
+function linhasMensalHTML(linhas) {
   const celula = (v, limite, extra = "") => {
     if (v == null) return `<td class="vazio ${extra}">·</td>`;
     const c = corRetorno(v, limite);
     return `<td class="${c.claro ? "claro" : ""} ${v < 0 ? "negativo" : ""} ${extra}" style="background:${c.fundo}">${fmtPct(v)}</td>`;
   };
-  $("mensal-serie-impressao").textContent = r ? `Série: ${$("sel-mensal").selectedOptions[0]?.textContent || ""}` : "";
-  $("tb-mensal").innerHTML = linhas.map((l) => `<tr><td>${l.ano}</td>${l.meses.map((m) => celula(m, 0.08)).join("")}${celula(l.total, 0.3, "col-ano")}</tr>`).join("");
+  return linhas.map((l) => `<tr><td>${l.ano}</td>${l.meses.map((m) => celula(m, 0.08)).join("")}${celula(l.total, 0.3, "col-ano")}</tr>`).join("");
+}
+
+// séries que vão ao papel: as carteiras (na comparação, todas; no backtest, a carteira e a sem rebalanceamento)
+const seriesMensaisImpressao = (r) => r.series.filter((s) => s.tipo === "carteira" && r.mensais[s.id]?.length);
+
+function desenharMensal() {
+  const r = ultimoResultado;
+  const linhas = (r && r.mensais[$("sel-mensal").value]) || [];
+  $("tb-mensal").innerHTML = linhasMensalHTML(linhas);
   $("nota-mensal").textContent = r ? `O primeiro mês e o primeiro ano começam em ${fmtData(r.periodo.inicio)}; o último mês vai até ${fmtData(r.periodo.fim)}. Cor mais forte = mês mais distante de zero (satura em ±8% ao mês e ±30% ao ano).` : "";
+  $("mensais-impressao").innerHTML = r && impressao ? seriesMensaisImpressao(r).map((s) => `
+    <h3>Retornos mensais - ${escapar(s.nome)}</h3>
+    <table class="mensal">${CAB_MENSAL}<tbody>${linhasMensalHTML(r.mensais[s.id])}</tbody></table>`).join("") : "";
 }
 
 function desenharCorrelacao() {
@@ -744,7 +755,11 @@ async function iniciar() {
     salvar(); desenharAtivos();
   });
   $("imprimir-pb").checked = !!estado.imprimirPB;
-  $("imprimir-pb").addEventListener("change", () => { estado.imprimirPB = $("imprimir-pb").checked; salvar(); });
+  $("aviso-pb").hidden = !estado.imprimirPB;
+  $("imprimir-pb").addEventListener("change", () => {
+    estado.imprimirPB = $("imprimir-pb").checked; salvar();
+    $("aviso-pb").hidden = !estado.imprimirPB;
+  });
   for (const [id, chave] of [["aporte", "aporte"], ["freq-aporte", "freqAporte"]]) {
     if (estado[chave] != null) $(id).value = estado[chave];
     $(id).addEventListener("change", () => { estado[chave] = $(id).value; salvar(); });

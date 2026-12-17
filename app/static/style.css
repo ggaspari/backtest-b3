@@ -226,7 +226,8 @@ button.leve:disabled { opacity: .4; cursor: default; }
 .imprimindo-pb .mensal td.negativo { background: #dcdcdc !important; }
 .imprimindo-pb .avisos li { background: none; border: 1px solid #999; }
 .pdf-status { margin: 0; text-align: right; }
-.pdf-status:has(a[hidden]):has(#erro-pdf:empty) { display: none; }
+.pdf-status:has(a[hidden]):has(#erro-pdf:empty):has(#aviso-pb[hidden]) { display: none; }
+#aviso-pb { margin-right: 8px; }
 #pdf-pronto { color: var(--accent); font-weight: 600; }
 
 /* comentário por IA */
@@ -239,4 +240,11 @@ button.leve:disabled { opacity: .4; cursor: default; }
   .sem-comentario { display: none !important; }
   #bt-comentar { display: none !important; }
   .comentario-texto { border-left-width: 2px; font-size: 10px; }
+}
+
+/* retornos mensais: na impressão, uma tabela por carteira */
+@media print {
+  .so-tela { display: none !important; }
+  #mensais-impressao h3 { margin: 10px 0 4px; }
+  #mensais-impressao .mensal { break-inside: avoid; margin-bottom: 4px; }
 }
