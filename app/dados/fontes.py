@@ -6,7 +6,7 @@ import time
 
 import pandas as pd
 
-from . import b3, bcb, cache, yahoo
+from . import b3, bcb, cache, importacao, yahoo
 from .yahoo import TickerSemDados
 
 log = logging.getLogger(__name__)
@@ -57,6 +57,9 @@ VALIDADE_SEM_DADOS = 3600
 
 def preco(ticker: str) -> pd.Series:
     t = normalizar_ticker(ticker)
+    importada = importacao.obter(t)  # série importada pelo usuário tem prioridade sobre o Yahoo
+    if importada is not None:
+        return importada
     if time.time() - _sem_dados.get(t, 0) < VALIDADE_SEM_DADOS:
         raise TickerSemDados(t)  # evita repetir a espera de ~20s do Yahoo para ticker inexistente
     try:
