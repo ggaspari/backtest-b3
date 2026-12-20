@@ -169,6 +169,10 @@ A série importada fica salva no servidor (`importados.sqlite` na pasta de dados
 Yahoo** para aquele ticker em todo o app, até ser removida em "Dados importados" na seção da
 carteira. O backtest mostra um aviso informando que o ticker usa dados importados.
 
+**Depois do fim do arquivo**, o app continua com as variações diárias do Yahoo, encadeadas no último
+preço importado. Assim o arquivo corrige o trecho com defeito (como o preço congelado do B5P211 de
+2022 a 2025) sem que o ticker pare na data em que foi baixado; não é preciso reimportar todo mês.
+
 Cuidados:
 
 - **O app não ajusta os preços importados.** Para ETFs de renda fixa que reinvestem os cupons (como

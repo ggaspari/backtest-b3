@@ -237,9 +237,13 @@ def _ajustar_periodo(pedido, jan: motor.Janela, avisos: list[str]) -> tuple[pd.T
 
 def _avisos_de_dados(series: dict[str, pd.Series], inicio, fim, avisos: list[str]) -> None:
     hoje = pd.Timestamp.today().normalize()
-    for t in series:
+    for t, s in series.items():
         imp = importacao.info(t)
         if imp:
+            fim_imp = pd.Timestamp(imp["fim"])
+            if s.index.max() > fim_imp:
+                avisos.append(f"{t}: depois de {_br(fim_imp)} (fim do arquivo importado) o app segue "
+                              "com as variações diárias do Yahoo.")
             avisos.append(
                 f"{t} usa dados importados de \"{imp['arquivo']}\" (coluna \"{imp['coluna']}\", "
                 f"{_br(pd.Timestamp(imp['inicio']))} a {_br(pd.Timestamp(imp['fim']))}), no lugar do Yahoo. "
@@ -247,8 +251,6 @@ def _avisos_de_dados(series: dict[str, pd.Series], inicio, fim, avisos: list[str
                 "no preço (ações, FIIs), o retorno fica subestimado."
             )
     for t, s in series.items():
-        if importacao.info(t):
-            continue  # série do usuário: não cobra atualização diária
         if (hoje - s.index.max()).days > DIAS_DEFASAGEM:
             avisos.append(f"{t} não tem cotação desde {_br(s.index.max())} (deslistado ou ticker trocado?).")
     for t, s in series.items():

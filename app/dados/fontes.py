@@ -59,7 +59,7 @@ def preco(ticker: str) -> pd.Series:
     t = normalizar_ticker(ticker)
     importada = importacao.obter(t)  # série importada pelo usuário tem prioridade sobre o Yahoo
     if importada is not None:
-        return importada
+        return _estender_com_yahoo(t, importada)
     if time.time() - _sem_dados.get(t, 0) < VALIDADE_SEM_DADOS:
         raise TickerSemDados(t)  # evita repetir a espera de ~20s do Yahoo para ticker inexistente
     try:
@@ -67,6 +67,22 @@ def preco(ticker: str) -> pd.Series:
     except TickerSemDados:
         _sem_dados[t] = time.time()
         raise
+
+
+def _estender_com_yahoo(t: str, importada: pd.Series) -> pd.Series:
+    """Depois do fim do arquivo importado, segue com as variações do Yahoo (encadeadas no último
+    preço importado), para o ticker não ficar parado na data do arquivo."""
+    try:
+        yh = _obter(f"yahoo:{t}", lambda: yahoo.baixar(yahoo.simbolo_yahoo(t)))
+    except Exception:
+        return importada
+    fim = importada.index.max()
+    base = yh[yh.index <= fim]
+    depois = yh[yh.index > fim]
+    if base.empty or depois.empty or not base.iloc[-1] > 0:
+        return importada
+    continuacao = depois / base.iloc[-1] * importada.iloc[-1]
+    return pd.concat([importada, continuacao])
 
 
 def _chave_cache(chave: str) -> str:

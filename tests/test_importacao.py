@@ -6,7 +6,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 import server
-from dados import cache, importacao
+import pandas as pd
+
+from dados import cache, fontes, importacao
 
 
 def _datas(n=40, inicio=dt.date(2024, 1, 2)):
@@ -85,6 +87,11 @@ def test_arquivos_invalidos():
 @pytest.fixture
 def cliente(tmp_path, monkeypatch):
     monkeypatch.setattr(cache, "_pasta", tmp_path)
+
+    def sem_yahoo(simbolo):
+        raise fontes.TickerSemDados(simbolo)
+
+    monkeypatch.setattr(fontes.yahoo, "baixar", sem_yahoo)  # sem rede nos testes
     return TestClient(server.app)
 
 
@@ -118,3 +125,21 @@ def test_erros_da_api(cliente):
     assert r.status_code == 422
     r = cliente.post("/api/importacao/confirmar", json={"token": "inexistente", "ticker": "X", "coluna": 1})
     assert r.status_code == 422 and "expirou" in r.json()["detail"]
+
+
+def test_depois_do_arquivo_segue_com_yahoo(cliente, monkeypatch):
+    datas = [pd.Timestamp(d) for d in _datas(80)]
+    # Yahoo com defeito no período do arquivo (preço parado em 71,25) e variações reais depois
+    yh = pd.Series([71.25] * 60 + [71.25 * (1.01 ** (i + 1)) for i in range(20)], index=datas)
+    monkeypatch.setattr(fontes.yahoo, "baixar", lambda simbolo: yh)
+    a = cliente.post("/api/importacao/analisar?nome=historico.xlsx", content=_xlsx_itnow(60),
+                     headers={"Content-Type": "application/octet-stream"}).json()
+    cliente.post("/api/importacao/confirmar", json={"token": a["token"], "ticker": "B5P211", "coluna": a["sugerida"]})
+
+    s = fontes.preco("B5P211")
+    assert len(s) == 80 and s.index.is_monotonic_increasing
+    assert s.iloc[59] == pytest.approx(117.02)  # último preço do arquivo
+    assert s.iloc[-1] == pytest.approx(117.02 * 1.01 ** 20)  # encadeado nas variações do Yahoo
+
+    d = cliente.post("/api/backtest", json={"ativos": [{"ticker": "B5P211", "peso": 100}]}).json()
+    assert any("segue com as variações diárias do Yahoo" in aviso for aviso in d["avisos"])
