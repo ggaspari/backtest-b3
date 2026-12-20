@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Literal
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
@@ -20,7 +20,7 @@ import comentario
 import metricas
 import motor
 import qualidade
-from dados import fontes
+from dados import fontes, importacao
 from dados.yahoo import FalhaYahoo, TickerSemDados
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -149,6 +149,7 @@ def validar(ticker: str):
     return {
         "ok": True,
         "ticker": t,
+        "importado": importacao.info(t),
         "alertas": qualidade.problemas(serie),
         "inicio": _data(serie.index.min()),
         "fim": _data(serie.index.max()),
@@ -236,6 +237,18 @@ def _ajustar_periodo(pedido, jan: motor.Janela, avisos: list[str]) -> tuple[pd.T
 
 def _avisos_de_dados(series: dict[str, pd.Series], inicio, fim, avisos: list[str]) -> None:
     hoje = pd.Timestamp.today().normalize()
+    for t, s in series.items():
+        imp = importacao.info(t)
+        if imp:
+            fim_imp = pd.Timestamp(imp["fim"])
+            if s.index.max() > fim_imp:
+                avisos.append(f"{t}: depois de {_br(fim_imp)} (fim do arquivo importado) o app segue "
+                              "com as variações diárias do Yahoo.")
+            avisos.append(
+                f"{t} usa dados importados de \"{imp['arquivo']}\" (coluna \"{imp['coluna']}\", "
+                f"{_br(pd.Timestamp(imp['inicio']))} a {_br(pd.Timestamp(imp['fim']))}), no lugar do Yahoo. "
+                "O app usa os preços como estão no arquivo, sem ajuste por proventos."
+            )
     for t, s in series.items():
         if (hoje - s.index.max()).days > DIAS_DEFASAGEM:
             avisos.append(f"{t} não tem cotação desde {_br(s.index.max())} (deslistado ou ticker trocado?).")
@@ -501,6 +514,54 @@ def comparar(pedido: PedidoComparacao):
 def _curvas_carteiras(curvas: dict):
     """(nome, série) só das carteiras (ids c0, c1...), na ordem."""
     return [(nome, serie) for id_, (nome, serie) in curvas.items() if id_.startswith("c") and id_[1:].isdigit()]
+
+
+# ---------------------------------------------------------------- importação manual de séries
+class PedidoConfirmarImportacao(BaseModel):
+    token: str = Field(min_length=8, max_length=64)
+    ticker: str = Field(min_length=1, max_length=20)
+    coluna: int = Field(ge=0)
+
+
+@app.post("/api/importacao/analisar")
+async def analisar_importacao(request: Request, nome: str = "arquivo"):
+    """Recebe o arquivo (corpo cru: CSV ou XLSX) e devolve as colunas encontradas e a sugerida."""
+    conteudo = bytearray()
+    async for parte in request.stream():
+        conteudo += parte
+        if len(conteudo) > importacao.MAX_BYTES:
+            raise HTTPException(413, "Arquivo grande demais (máximo 20 MB)")
+    try:
+        linhas = importacao.ler_linhas(bytes(conteudo), nome)
+        analise = importacao.analisar(linhas)
+    except importacao.ArquivoInvalido as exc:
+        raise HTTPException(422, f"Não consegui ler o arquivo: {exc}") from exc
+    token = importacao.guardar_analise(linhas, analise, nome[:120])
+    return {"token": token, **{k: v for k, v in analise.items() if not k.startswith("_")}}
+
+
+@app.post("/api/importacao/confirmar")
+def confirmar_importacao(pedido: PedidoConfirmarImportacao):
+    ticker = fontes.normalizar_ticker(pedido.ticker)
+    try:
+        pendente = importacao.pegar_analise(pedido.token)
+        serie = importacao.extrair(pendente["linhas"], pendente["analise"], pedido.coluna)
+    except importacao.ArquivoInvalido as exc:
+        raise HTTPException(422, str(exc)) from exc
+    nome_col = next(c["nome"] for c in pendente["analise"]["colunas"] if c["indice"] == pedido.coluna)
+    info = importacao.salvar(ticker, serie, pendente["arquivo"], nome_col)
+    return {**info, "alertas": qualidade.problemas(serie)}
+
+
+@app.get("/api/importados")
+def listar_importados():
+    return importacao.listar()
+
+
+@app.delete("/api/importados/{ticker}", status_code=204)
+def remover_importado(ticker: str):
+    if not importacao.remover(fontes.normalizar_ticker(ticker)):
+        raise HTTPException(404, "Esse ticker não tem dados importados")
 
 
 # ---------------------------------------------------------------- comentário por IA

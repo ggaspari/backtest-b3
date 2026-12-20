@@ -43,6 +43,14 @@
         <span id="msg-salva" class="nota" role="status"></span>
       </div>
 
+      <details id="det-importados" class="importados">
+        <summary>Dados importados (<span id="n-importados">0</span>)</summary>
+        <p class="nota">Séries de preço enviadas por você (CSV ou Excel), usadas no lugar do Yahoo para o ticker.
+          Úteis quando o Yahoo falha ou tem dados com defeito, como o preço congelado do B5P211.</p>
+        <ul id="lista-importados" class="lista-importados"></ul>
+        <button type="button" id="bt-importar-novo" class="leve">+ importar dados de um ticker</button>
+      </details>
+
       <table class="ativos">
         <thead>
           <tr>
@@ -216,6 +224,27 @@
       </table>
     </section>
   </main>
+
+  <dialog id="dlg-importar" class="dialogo">
+    <form method="dialog" id="form-importar">
+      <h3>Importar dados de preço</h3>
+      <label class="campo">Ticker <input type="text" id="imp-ticker" placeholder="B5P211" autocomplete="off"></label>
+      <p class="nota">Envie um arquivo CSV ou Excel (.xlsx) com uma coluna de datas e uma de preço de fechamento,
+        por exemplo o histórico baixado no site da gestora do ETF. A série substitui a do Yahoo para esse ticker.
+        Os preços não são ajustados pelo app: para ações e FIIs que pagam proventos fora do preço, o retorno fica subestimado.</p>
+      <input type="file" id="imp-arquivo" accept=".csv,.txt,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+      <div id="imp-previa" hidden>
+        <p id="imp-resumo"></p>
+        <label class="campo">Coluna de preço <select id="imp-coluna"></select></label>
+        <p id="imp-amostra" class="nota"></p>
+      </div>
+      <p id="imp-erro" class="erro" role="alert"></p>
+      <div class="acoes-dialogo">
+        <button type="submit" value="cancel" formnovalidate class="leve">Cancelar</button>
+        <button type="button" id="imp-confirmar" class="primario" disabled>Usar estes dados</button>
+      </div>
+    </form>
+  </dialog>
 
   <footer>Simulação teórica: frações de ação permitidas, sem custos nem impostos; JCP ajustado pelo valor bruto. <span id="versao"></span></footer>
 </div>

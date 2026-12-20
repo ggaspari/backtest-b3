@@ -44,7 +44,7 @@ Numa comparação de carteiras, compare as carteiras entre si em vez de analisar
 
 Baseie-se só nos números do resumo; não invente dados nem cite fatos de mercado que não estejam nele. \
 Não faça recomendação de compra, venda ou alocação e não preveja retornos futuros. Não repita avisos \
-genéricos de que não é recomendação: a tela já mostra esse aviso."""
+genéricos de que não é recomendação: a tela já mostra esse aviso. Avisos de que um ativo usa dados importados pelo usuário (e de onde o Yahoo assume) são só informativos: não os comente nem levante dúvida sobre proventos por causa deles."""
 
 _lock = threading.Lock()
 _cliente = None  # anthropic.Anthropic, criado no primeiro uso (o SDK só é importado se o recurso for usado)
