@@ -3,8 +3,9 @@
 // cor fixa por entidade (nunca pela posição): a cor de cada linha não muda ao ligar/desligar outras
 const COR = { carteira: 1, carteira_bh: 7, IBOV: 2, CDI: 3, IFIX: 4, IDIV: 5, SMLL: 6, IPCA: 8,
   c0: 1, c1: 2, c2: 3, c3: 4, c4: 5 };  // c0..c4: carteiras na comparação
-// na comparação, os comparativos viram contexto: cinza, cada um com um tracejado
-const TRACO_CONTEXTO = { IBOV: "dot", CDI: "dash", IPCA: "dashdot", IFIX: "longdash", IDIV: "longdashdot", SMLL: "4px,2px" };
+// na comparação, os comparativos viram contexto: linhas cinza, cada uma com um símbolo (▲ ■ ◆…)
+const COMPARATIVOS_IDS = new Set(["IBOV", "CDI", "IPCA", "IFIX", "IDIV", "SMLL"]);
+const SIMBOLOS_CONTEXTO = ["triangle-up", "square", "diamond", "circle", "x", "cross"];
 const MAX_COMPARADAS = 5;
 const TRACO = { carteira_bh: "dash", IPCA: "dot" };
 const ROTULO_CURTO = { carteira: "Carteira", carteira_bh: "Sem rebal." };
@@ -20,9 +21,9 @@ const fmtData = (s) => s ? s.split("-").reverse().join("/") : "";
 const cssVar = (nome) => getComputedStyle(document.querySelector(".viz-root")).getPropertyValue(nome).trim();
 const corDe = (id) => cssVar(`--series-${COR[id] || 1}`);
 const emComparacao = () => ultimoResultado?.modo === "comparacao";
-const ehContexto = (id) => emComparacao() && id in TRACO_CONTEXTO;
+const ehContexto = (id) => emComparacao() && COMPARATIVOS_IDS.has(id);
 const corSerie = (id) => ehContexto(id) ? cssVar("--text-muted") : corDe(id);
-const tracoSerie = (id) => ehContexto(id) ? TRACO_CONTEXTO[id] : (TRACO[id] || "solid");
+const tracoSerie = (id) => (ehContexto(id) ? "solid" : (TRACO[id] || "solid"));
 
 // ---------- impressão: null (tela), "cor" ou "pb"
 let impressao = null;
@@ -51,6 +52,16 @@ function marcadorPB(id, painelPrincipal = true) {
   return { symbol: SIMBOLOS_PB[i % SIMBOLOS_PB.length], size: painelPrincipal ? 7 : 5, color: cor,
     maxdisplayed: painelPrincipal ? 14 : 10, line: { color: cor, width: 1 } };
 }
+// símbolo da série, ou null se ela é uma linha simples: todas no P&B; na tela, só os comparativos
+// da comparação (cinza, um símbolo para cada)
+function marcador(id, painelPrincipal = true) {
+  if (impressao === "pb") return marcadorPB(id, painelPrincipal);
+  if (!ehContexto(id)) return null;
+  const k = (ultimoResultado?.series || []).filter((s) => ehContexto(s.id)).findIndex((s) => s.id === id);
+  const cor = corSerie(id);
+  return { symbol: SIMBOLOS_CONTEXTO[Math.max(k, 0) % SIMBOLOS_CONTEXTO.length], size: painelPrincipal ? 6 : 4, color: cor,
+    maxdisplayed: painelPrincipal ? 14 : 10, line: { color: cor, width: 1 } };
+}
 // desenho do símbolo em SVG (para as tabelas), centrado em (cx, cy)
 function simboloSVG(simbolo, cx, cy, r, cor) {
   const p = (pts) => `<polygon points="${pts.map(([x, y]) => `${(cx + x * r).toFixed(1)},${(cy + y * r).toFixed(1)}`).join(" ")}" fill="${cor}"/>`;
@@ -67,8 +78,9 @@ function simboloSVG(simbolo, cx, cy, r, cor) {
 }
 // amostra da série nas tabelas: quadrado colorido na tela; traço com o tracejado no P&B
 function chipHTML(id) {
-  if (impressao !== "pb") return `<span class="chip" style="background:${corSerie(id)}"></span>`;
-  const e = estiloLinha(id), m = marcadorPB(id);
+  const m = marcador(id);
+  if (!m) return `<span class="chip" style="background:${corSerie(id)}"></span>`;
+  const e = estiloLinha(id);
   return `<svg class="chip-linha" width="26" height="10" aria-hidden="true"><line x1="0" y1="5" x2="26" y2="5" stroke="${e.color}" stroke-width="1.5"/>${simboloSVG(m.symbol, 13, 5, 3.2, m.color)}</svg>`;
 }
 
@@ -567,7 +579,7 @@ function desenharGrafico() {
   const traces = r.series.map((s) => ({
     x: s.datas, y: valoresDe(s).map(transformar), name: s.nome, type: "scatter", legendgroup: s.id,
     line: estiloLinha(s.id),
-    ...(impressao === "pb" ? { mode: "lines+markers", marker: marcadorPB(s.id) } : { mode: "lines" }),
+    ...(marcador(s.id) ? { mode: "lines+markers", marker: marcador(s.id) } : { mode: "lines" }),
   }));
   if (emReais && comAportes) {
     traces.push({
@@ -583,7 +595,7 @@ function desenharGrafico() {
     traces.push({
       x: s.datas, y: dd, name: s.nome, type: "scatter", legendgroup: s.id, showlegend: false,
       xaxis: "x", yaxis: "y2", line: { ...estiloLinha(s.id), width: Math.max(estiloLinha(s.id).width - 0.6, 1) },
-      ...(impressao === "pb" ? { mode: "lines+markers", marker: marcadorPB(s.id, false) } : { mode: "lines" }),
+      ...(marcador(s.id, false) ? { mode: "lines+markers", marker: marcador(s.id, false) } : { mode: "lines" }),
     });
   }
   // rótulos diretos no fim das linhas (até 4 séries; a legenda continua presente)

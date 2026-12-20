@@ -47,7 +47,7 @@ Backtest de carteiras de ações, FIIs e ETFs da B3, com interface web.
   importação em JSON. O app é monousuário: todos que acessam veem a mesma lista.
 - **Comparação de carteiras**: de 2 a 5 carteiras (salvas ou a que está na tela) na mesma janela,
   na base 100, com drawdown, métricas, retornos mensais, correlação entre as carteiras e a composição
-  de cada uma. Os comparativos (Ibovespa, CDI…) aparecem em cinza, como contexto.
+  de cada uma. Os comparativos (Ibovespa, CDI…) aparecem em cinza, como contexto, cada um com um símbolo (▲, ■, ◆…).
 - Funciona no celular e acompanha o modo claro ou escuro do sistema.
 
 ## Fontes e premissas

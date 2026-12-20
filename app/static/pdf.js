@@ -60,8 +60,8 @@ function desenharSimboloPDF(doc, simbolo, cx, cy, r) {
 function desenharAmostra(doc, id, x, y) {
   const e = estiloLinha(id);
   const cor = hexParaRgb(e.color.startsWith("#") ? e.color : cssVar("--text-muted"));
-  if (impressao === "pb") {
-    const m = marcadorPB(id);
+  const m = marcador(id);
+  if (m) {
     doc.setDrawColor(...cor); doc.setFillColor(...cor); doc.setLineWidth(0.35);
     doc.line(x, y, x + 7, y);
     desenharSimboloPDF(doc, m.symbol, x + 3.5, y, 0.9);
