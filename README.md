@@ -43,6 +43,9 @@ Backtest de carteiras de ações, FIIs e ETFs da B3, com interface web.
   ou com uma chave da API da Anthropic (veja [Comentário por IA](#comentário-por-ia)).
 - **Aviso de dados suspeitos** quando a série de um ativo parece ter defeito
   (veja [Qualidade dos dados](#qualidade-dos-dados)).
+- **Importação manual de dados**: quando o Yahoo falha ou tem defeito, envie um CSV ou Excel (.xlsx)
+  com datas e preços (por exemplo o histórico baixado no site da gestora do ETF); a série passa a
+  ser usada no lugar do Yahoo para aquele ticker (veja [Dados importados](#dados-importados)).
 - **Carteiras salvas no servidor**: salvar, abrir, salvar como e excluir, com exportação e
   importação em JSON. O app é monousuário: todos que acessam veem a mesma lista.
 - **Comparação de carteiras**: de 2 a 5 carteiras (salvas ou a que está na tela) na mesma janela,
@@ -150,6 +153,30 @@ e no topo do resultado do backtest. Nem todo aviso é erro da fonte: ativos pouc
 de verdade. O aviso não corrige nada, só indica que o resultado pode estar distorcido. Quando
 for erro da fonte, vale trocar por um ativo equivalente; quando for falta de liquidez, vale
 começar o período mais tarde.
+
+## Dados importados
+
+Ao lado de um ticker que falhou ou tem "dados suspeitos" aparece o link **importar dados**. Ele
+abre uma janela para enviar um arquivo **CSV** (separado por `;`, `,`, tab ou `|`) ou **Excel
+(.xlsx)** com uma coluna de datas e pelo menos uma de preços. O app:
+
+- encontra sozinho a coluna de datas (`dd/mm/aaaa`, `aaaa-mm-dd` e variações) e o cabeçalho, mesmo
+  em duas linhas com células mescladas, como no histórico do site It Now;
+- aceita números no formato brasileiro (`1.234,56`) ou americano (`1,234.56`);
+- sugere a coluna de fechamento (pode trocar) e mostra quantos pregões, o primeiro e o último valor.
+
+A série importada fica salva no servidor (`importados.sqlite` na pasta de dados) e **substitui a do
+Yahoo** para aquele ticker em todo o app, até ser removida em "Dados importados" na seção da
+carteira. O backtest mostra um aviso informando que o ticker usa dados importados.
+
+Cuidados:
+
+- **O app não ajusta os preços importados.** Para ETFs de renda fixa que reinvestem os cupons (como
+  o B5P211) o preço de fechamento já é o retorno total. Para ações e FIIs que pagam proventos, use
+  uma coluna ajustada, se houver; senão o retorno fica subestimado.
+- Datas sem preço são ignoradas; nos pregões que faltam vale o último preço, como acontece com o
+  Yahoo. A verificação de qualidade também roda nos dados importados.
+- Arquivos de até 20 MB; o antigo formato `.xls` não é aceito (salve como `.xlsx` ou CSV).
 
 ## Comentário por IA
 
@@ -269,5 +296,9 @@ O cache e as carteiras salvas ficam em `/DATA/AppData/backtest-b3/data`. Para ba
   `app/carteiras.py`).
 - `POST /api/comentario` `{"resumo": {...}, "refazer": false}`: comentário por IA sobre um resumo
   numérico do resultado (503 se nem `CLAUDE_CODE_OAUTH_TOKEN` nem `ANTHROPIC_API_KEY` estiverem configurados).
+- `POST /api/importacao/analisar?nome=arquivo.xlsx` (corpo: o arquivo, bruto): analisa um CSV/XLSX e
+  devolve um `token`, a coluna de datas e as colunas numéricas com a sugerida; depois
+  `POST /api/importacao/confirmar` `{"token": "...", "ticker": "B5P211", "coluna": 4}` salva a série.
+  `GET /api/importados` lista e `DELETE /api/importados/{ticker}` remove.
 - `GET /api/carteiras/exportar` e `POST /api/carteiras/importar`: backup em JSON. Na importação,
   um nome repetido ganha o sufixo " (2)" em vez de sobrescrever.

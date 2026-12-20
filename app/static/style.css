@@ -248,3 +248,21 @@ button.leve:disabled { opacity: .4; cursor: default; }
   #mensais-impressao h3 { margin: 10px 0 4px; }
   #mensais-impressao .mensal { break-inside: avoid; margin-bottom: 4px; }
 }
+
+/* importação manual */
+.importados { margin: 0 0 8px; font-size: .9rem; }
+.importados summary { cursor: pointer; color: var(--text-secondary); padding: 4px 0; }
+.lista-importados { list-style: none; padding: 0; margin: 4px 0; }
+.lista-importados li { padding: 6px 0; border-bottom: 1px solid var(--border); }
+.lista-importados .detalhe { color: var(--text-secondary); font-size: .8rem; }
+.status a.link-importar { color: var(--accent); margin-left: 6px; cursor: pointer; white-space: nowrap; }
+.status.importado::before { content: "⇪ "; }
+.dialogo { max-width: 560px; width: calc(100% - 32px); background: var(--surface-1); color: var(--text-primary);
+  border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px; }
+.dialogo::backdrop { background: rgba(0, 0, 0, .45); }
+.dialogo h3 { margin: 0 0 8px; }
+.dialogo input[type=file] { margin: 8px 0; max-width: 100%; }
+.dialogo select { max-width: 100%; }
+.acoes-dialogo { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.acoes-dialogo .primario { margin-top: 0; }
+@media print { .importados, .dialogo { display: none !important; } }

@@ -174,9 +174,102 @@ function mostrarValidacao(ticker, tr) {
   if (!v) return validarTicker(ticker, tr);
   const st = tr.querySelector(".status");
   const alertas = (v.ok && v.alertas) || [];
-  st.className = "status " + (!v.ok ? "falha" : alertas.length ? "alerta" : "ok");
-  st.textContent = v.ok ? `desde ${v.inicio.slice(5, 7)}/${v.inicio.slice(0, 4)}${alertas.length ? " · dados suspeitos" : ""}` : (v.erro || "sem dados");
-  st.title = v.ok ? [`dados de ${fmtData(v.inicio)} a ${fmtData(v.fim)}`, ...alertas].join("\n") : "";
+  const imp = v.ok && v.importado;
+  st.className = "status " + (!v.ok ? "falha" : imp ? "importado" : alertas.length ? "alerta" : "ok");
+  const desde = v.ok ? `desde ${v.inicio.slice(5, 7)}/${v.inicio.slice(0, 4)}` : "";
+  st.textContent = !v.ok ? (v.erro || "sem dados") : imp ? `importado · ${desde}` : `${desde}${alertas.length ? " · dados suspeitos" : ""}`;
+  st.title = !v.ok ? "" : [imp ? `dados importados de "${imp.arquivo}" (coluna "${imp.coluna}")` : "",
+    `dados de ${fmtData(v.inicio)} a ${fmtData(v.fim)}`, ...alertas].filter(Boolean).join("\n");
+  // falha ou dado suspeito: oferece importar um arquivo; importado: permite trocar
+  if (!v.ok || alertas.length || imp) {
+    const a = document.createElement("a");
+    a.className = "link-importar"; a.textContent = imp ? "trocar" : "importar dados";
+    a.addEventListener("click", () => abrirImportacao(ticker));
+    st.append(a);
+  }
+}
+
+// ------------------------------------------------------------------ importação manual de dados
+let importacaoPendente = null;  // {token, colunas, ...} da última análise
+
+function abrirImportacao(ticker = "") {
+  importacaoPendente = null;
+  $("imp-ticker").value = ticker;
+  $("imp-arquivo").value = "";
+  $("imp-previa").hidden = true;
+  $("imp-erro").textContent = "";
+  $("imp-confirmar").disabled = true;
+  $("dlg-importar").showModal();
+}
+
+function mostrarAmostraImportacao() {
+  const c = importacaoPendente?.colunas.find((x) => String(x.indice) === $("imp-coluna").value);
+  $("imp-amostra").textContent = c ? `${c.pontos} pregões com valor · primeiro: ${fmtNum(c.primeiro.valor)} em ${fmtData(c.primeiro.data)} · ` +
+    `último: ${fmtNum(c.ultimo.valor)} em ${fmtData(c.ultimo.data)}` : "";
+}
+
+async function analisarArquivoImportacao(arquivo) {
+  $("imp-erro").textContent = ""; $("imp-previa").hidden = true; $("imp-confirmar").disabled = true;
+  if (!arquivo) return;
+  $("imp-resumo").textContent = "Lendo o arquivo…"; $("imp-previa").hidden = false;
+  try {
+    const r = await fetch(`/api/importacao/analisar?nome=${encodeURIComponent(arquivo.name)}`,
+      { method: "POST", body: arquivo, headers: { "Content-Type": "application/octet-stream" } });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : `Erro ${r.status}`);
+    importacaoPendente = d;
+    $("imp-resumo").innerHTML = `<strong>${d.linhas}</strong> linhas com data, de <strong>${fmtData(d.inicio)}</strong> a <strong>${fmtData(d.fim)}</strong>` +
+      ` (coluna de datas: “${escapar(d.coluna_data)}”).`;
+    $("imp-coluna").innerHTML = d.colunas.map((c) => `<option value="${c.indice}">${escapar(c.nome)}</option>`).join("");
+    $("imp-coluna").value = String(d.sugerida);
+    mostrarAmostraImportacao();
+    $("imp-confirmar").disabled = false;
+  } catch (e) {
+    $("imp-previa").hidden = true;
+    $("imp-erro").textContent = e.message;
+  }
+}
+
+async function confirmarImportacao() {
+  const ticker = $("imp-ticker").value.trim().toUpperCase().replace(/\.SA$/, "");
+  if (!ticker) { $("imp-erro").textContent = "Informe o ticker."; return; }
+  if (!importacaoPendente) return;
+  $("imp-confirmar").disabled = true;
+  try {
+    const r = await api("/api/importacao/confirmar", { token: importacaoPendente.token, ticker, coluna: Number($("imp-coluna").value) });
+    $("dlg-importar").close();
+    delete validacoes[ticker];
+    desenharAtivos();
+    atualizarJanela();
+    await carregarImportados();
+    aviso(`Dados de ${r.ticker} importados: ${r.pontos} pregões, de ${fmtData(r.inicio)} a ${fmtData(r.fim)}.` +
+      (r.alertas.length ? ` Atenção: ${r.alertas[0]}` : ""));
+  } catch (e) {
+    $("imp-erro").textContent = e.message;
+    $("imp-confirmar").disabled = false;
+  }
+}
+
+async function carregarImportados() {
+  const lista = await api("/api/importados");
+  $("n-importados").textContent = lista.length;
+  $("lista-importados").innerHTML = lista.length ? lista.map((i) => `
+    <li><strong>${escapar(i.ticker)}</strong> · ${fmtData(i.inicio)} a ${fmtData(i.fim)} (${i.pontos} pregões)
+      <button type="button" class="leve" data-trocar="${escapar(i.ticker)}">trocar</button>
+      <button type="button" class="leve perigo" data-remover="${escapar(i.ticker)}">remover</button>
+      <div class="detalhe">${escapar(i.arquivo)} · coluna “${escapar(i.coluna)}”</div></li>`).join("")
+    : `<li class="detalhe">Nenhum ticker com dados importados.</li>`;
+}
+
+async function removerImportado(ticker) {
+  if (!confirm(`Remover os dados importados de ${ticker}? O ticker volta a usar o Yahoo.`)) return;
+  try {
+    await api(`/api/importados/${encodeURIComponent(ticker)}`, null, 30, "DELETE");
+    delete validacoes[ticker];
+    desenharAtivos(); atualizarJanela();
+    await carregarImportados();
+    aviso(`Dados importados de ${ticker} removidos.`);
+  } catch (e) { aviso(e.message); }
 }
 
 let timerJanela;
@@ -801,6 +894,16 @@ async function iniciar() {
   });
   $("bt-comparar").addEventListener("click", compararCarteiras);
   $("bt-comentar").addEventListener("click", () => comentar(false));
+  $("imp-arquivo").addEventListener("change", (ev) => analisarArquivoImportacao(ev.target.files[0]));
+  $("imp-coluna").addEventListener("change", mostrarAmostraImportacao);
+  $("imp-confirmar").addEventListener("click", confirmarImportacao);
+  $("bt-importar-novo").addEventListener("click", () => abrirImportacao(""));
+  $("lista-importados").addEventListener("click", (ev) => {
+    const b = ev.target.closest("button");
+    if (b?.dataset.trocar) abrirImportacao(b.dataset.trocar);
+    if (b?.dataset.remover) removerImportado(b.dataset.remover);
+  });
+  carregarImportados().catch(() => {});
   $("bt-pdf").addEventListener("click", () => { $("erro-pdf").textContent = ""; baixarPDF(); });
   $("bt-imprimir").addEventListener("click", () => {
     prepararImpressao($("imprimir-pb").checked ? "pb" : "cor");
