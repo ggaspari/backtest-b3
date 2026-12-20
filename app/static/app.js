@@ -402,6 +402,12 @@ let nomesRebal = {};
 const nomesFreq = { M: "mensal", Q: "trimestral", S: "semestral", A: "anual" };
 let nomesCmp = {};
 
+function valorInicialDoPedido(p) {
+  if (p.valor_inicial) return p.valor_inicial;
+  const valores = (p.ativos || []).map((x) => x.valor).filter((v) => v != null);
+  return valores.length ? valores.reduce((a, b) => a + b, 0) : null;
+}
+
 function parametrosDoPedido(p) {
   if (!p) return [];
   const comparativos = `Comparativos: ${p.comparativos.length ? p.comparativos.map((c) => nomesCmp[c] || c).join(", ") : "nenhum"}`;
@@ -409,10 +415,12 @@ function parametrosDoPedido(p) {
     ? `${x.ticker} R$ ${fmtNum(x.valor)}` : `${x.ticker} ${fmtNum(x.peso, 2)}%`).join(", ");
   const aporte = (x) => (x.aporte ? `aporte de ${fmtReais(x.aporte)} ${nomesFreq[x.frequencia_aporte] || ""}` : "");
   if (p.tipo === "comparacao") {
-    return [comparativos, "Carteiras:", ...p.carteiras.map((c) => `  - ${c.nome}: ${ativos(c.ativos)} (${[nomesRebal[c.rebalanceamento] || c.rebalanceamento, aporte(c)].filter(Boolean).join(", ")})`)];
+    return [comparativos, "Carteiras:", ...p.carteiras.map((c) => `  - ${c.nome}: ${ativos(c.ativos)} (${[nomesRebal[c.rebalanceamento] || c.rebalanceamento,
+      valorInicialDoPedido(c) ? `valor inicial de ${fmtReais(valorInicialDoPedido(c))}` : "", aporte(c)].filter(Boolean).join(", ")})`)];
   }
   return [
     `Carteira: ${ativos(p.ativos)}`,
+    ...(valorInicialDoPedido(p) ? [`Valor inicial: ${fmtReais(valorInicialDoPedido(p))}`] : []),
     `Rebalanceamento: ${nomesRebal[p.rebalanceamento] || p.rebalanceamento}${p.comparar_sem_rebalanceamento ? " (com curva de comprar e segurar)" : ""}`,
     ...(p.aporte ? [`Aportes: ${aporte(p)}, no primeiro pregão de cada período, nos ativos abaixo do peso`] : []),
     comparativos,
@@ -459,7 +467,6 @@ function resumoParaIA(r) {
     const linhas = r.mensais[s.id] || [];
     if (linhas.length) anuais[s.nome] = Object.fromEntries(linhas.map((l) => [l.ano, r2(l.total * 100)]));
   }
-  const c = r.correlacao;
   return {
     tipo: r.modo === "comparacao" ? "comparação de carteiras" : "backtest de uma carteira",
     periodo: { inicio: r.periodo.inicio, fim: r.periodo.fim },
@@ -474,12 +481,21 @@ function resumoParaIA(r) {
       ...(r.aportes ? { patrimonio_final: r2(m.patrimonio_final), tir_aa_pct: r2(m.tir * 100) } : {}),
     })),
     retornos_anuais_pct: anuais,
-    correlacao: c && c.nomes.length >= 2 ? { series: c.nomes, matriz: c.matriz.map((l) => l.map(r2)) } : null,
+    correlacao: correlacaoParaIA(r.correlacao),
     ...(r.modo === "comparacao"
       ? { composicao: Object.fromEntries(r.series.filter((s) => s.tipo === "carteira").map((s) => [s.nome, r.composicao[s.id]])) }
       : { alocacao_pct: r.pesos.map((p) => ({ ativo: p.ticker, inicial: r2(p.inicial * 100), final: r2(p.final * 100) })) }),
     avisos: r.avisos,
   };
+}
+
+// só entre os ativos (ou entre as carteiras, na comparação): a correlação com Ibovespa etc. não
+// diz nada sobre a diversificação e não aparece na tabela impressa
+function correlacaoParaIA(c) {
+  if (!c) return null;
+  const idx = c.nomes.map((n, i) => i).filter((i) => c.ativos.includes(c.nomes[i]));
+  if (idx.length < 2) return null;
+  return { series: idx.map((i) => c.nomes[i]), matriz: idx.map((i) => idx.map((j) => r2(c.matriz[i][j]))) };
 }
 
 function desenharComentario() {
