@@ -247,8 +247,7 @@ def _avisos_de_dados(series: dict[str, pd.Series], inicio, fim, avisos: list[str
             avisos.append(
                 f"{t} usa dados importados de \"{imp['arquivo']}\" (coluna \"{imp['coluna']}\", "
                 f"{_br(pd.Timestamp(imp['inicio']))} a {_br(pd.Timestamp(imp['fim']))}), no lugar do Yahoo. "
-                "Preços importados não são ajustados pelo app: se o ativo paga proventos que não estão "
-                "no preço (ações, FIIs), o retorno fica subestimado."
+                "O app usa os preços como estão no arquivo, sem ajuste por proventos."
             )
     for t, s in series.items():
         if (hoje - s.index.max()).days > DIAS_DEFASAGEM:
