@@ -165,7 +165,8 @@
           <thead>
             <tr>
               <th></th><th>Período</th><th class="num">Retorno total</th><th class="num">Ao ano</th>
-              <th class="num">Volatilidade a.a.</th><th class="num">Sharpe</th><th class="num">Drawdown máx.</th>
+              <th class="num">Real a.a.</th><th class="num">Volatilidade a.a.</th><th class="num">Sharpe</th>
+              <th class="num">Drawdown máx.</th><th class="num">Abaixo do pico</th>
               <th class="num col-reais col-sem-aporte">Valor final</th>
               <th class="num col-aporte">Aportado</th>
               <th class="num col-aporte">Patrimônio final</th>
@@ -176,7 +177,8 @@
           <tbody id="tb-metricas"></tbody>
         </table>
       </div>
-      <p class="nota">Sharpe = excesso de retorno sobre o CDI ÷ volatilidade, anualizados (252 pregões). Drawdown = queda desde o último pico; o máximo é a maior delas no período.</p>
+      <p class="nota">Sharpe = excesso de retorno sobre o CDI ÷ volatilidade, anualizados (252 pregões). Drawdown = queda desde o último pico; o máximo é a maior delas no período.
+        Real = ao ano, descontada a inflação média do IPCA já publicado. Abaixo do pico = maior tempo entre um pico e a volta a ele<span id="nota-pico" hidden>; * ainda não tinha voltado ao pico no fim do período</span>.</p>
 
       <div id="sec-comentario" class="comentario sem-comentario">
         <div class="linha-titulo sub-titulo">
@@ -186,6 +188,23 @@
         <div id="comentario-texto" class="comentario-texto" hidden></div>
         <p class="nota" id="comentario-nota">Um parágrafo curto sobre pontos fortes e fracos deste resultado, escrito pelo
           Claude (Anthropic) a partir dos números da simulação. Só números agregados são enviados.</p>
+      </div>
+
+      <div id="sec-janelas">
+        <div class="linha-titulo sub-titulo">
+          <h3>Janelas móveis</h3>
+          <div class="seg so-tela" id="seg-janelas" role="radiogroup" aria-label="Duração da janela"></div>
+        </div>
+        <p id="frase-janelas" class="so-tela"></p>
+        <div id="grafico-janelas" class="so-tela"></div>
+        <div class="rolagem">
+          <table class="janelas">
+            <thead><tr><th></th><th class="num">Venceu o CDI</th><th class="num">Pior</th><th class="num">Mediana</th><th class="num">Melhor</th>
+              <th class="num">Negativas</th><th class="num">Janelas</th></tr></thead>
+            <tbody id="tb-janelas"></tbody>
+          </table>
+        </div>
+        <p class="nota" id="nota-janelas"></p>
       </div>
 
       <div class="linha-titulo sub-titulo so-tela">

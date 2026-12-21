@@ -273,17 +273,22 @@ def _alinhar(series: dict[str, pd.Series], inicio, fim) -> pd.DataFrame:
 def _adicionar_comparativos(pedidos, base: pd.Series, resultado_series: list, curvas: dict,
                             avisos: list[str]):
     """Baixa os comparativos e os alinha à curva-base (cada um parte do valor da base na
-    data em que passa a existir). Devolve (índice do CDI ou None, séries para a correlação)."""
+    data em que passa a existir). Devolve (CDI ou None, IPCA ou None, séries para a correlação)."""
     pedidos_cmp = [c for c in dict.fromkeys(pedidos) if c in fontes.COMPARATIVOS]
-    chaves = list(dict.fromkeys(pedidos_cmp + ["CDI"]))  # CDI: taxa livre de risco do Sharpe
+    chaves = list(dict.fromkeys(pedidos_cmp + ["CDI", "IPCA"]))  # Sharpe e retorno real
     brutos = dict(zip(chaves, _pool.map(_tentar_comparativo, chaves)))
     cdi = brutos["CDI"][0] if brutos.get("CDI") else None
     if cdi is None:
         avisos.append("Não foi possível obter o CDI; o índice de Sharpe não foi calculado.")
+    ipca = brutos["IPCA"][0] if brutos.get("IPCA") else None
+    if ipca is None:
+        avisos.append("Não foi possível obter o IPCA; o retorno real não foi calculado.")
 
     para_correlacao: dict[str, tuple[str, pd.Series]] = {}
     for chave in pedidos_cmp:
         if brutos.get(chave) is None:
+            if chave in ("CDI", "IPCA"):
+                continue  # já avisado acima
             avisos.append(f"Não foi possível obter {fontes.COMPARATIVOS[chave][0]}.")
             continue
         bruto, nome, aprox, aviso_fonte = brutos[chave]
@@ -305,17 +310,22 @@ def _adicionar_comparativos(pedidos, base: pd.Series, resultado_series: list, cu
         if chave not in ("CDI", "IPCA"):  # quase sem variação: correlação sem sentido
             para_correlacao[chave] = (nome, alinhado)
         curvas[chave] = (nome, rebased)
-    return cdi, para_correlacao
+    return cdi, ipca, para_correlacao
 
 
-def _tabelas(curvas: dict, cdi) -> tuple[list, dict]:
+def _tabelas(curvas: dict, cdi, ipca) -> tuple[list, dict, list]:
     tabela = []
     for id_, (nome, serie) in curvas.items():
         # Sharpe não faz sentido para a própria taxa livre de risco nem para a inflação
         m = metricas.calcular(serie, None if id_ in ("CDI", "IPCA") else cdi)
+        inflacao = None if ipca is None or id_ == "IPCA" else metricas.inflacao_ao_ano(
+            ipca, serie.index[0], serie.index[-1])
+        m["real_ao_ano"] = None if inflacao is None or m["cagr"] is None else (1 + m["cagr"]) / (1 + inflacao) - 1
+        m["abaixo_do_pico"] = metricas.tempo_abaixo_do_pico(serie)
         tabela.append({"id": id_, "nome": nome, **m})
     mensais = {id_: metricas.retornos_mensais(serie) for id_, (_, serie) in curvas.items()}
-    return tabela, mensais
+    moveis = metricas.janelas_moveis({id_: serie for id_, (_, serie) in curvas.items()}, cdi)
+    return tabela, mensais, moveis
 
 
 def _janela_dict(jan: motor.Janela) -> dict:
@@ -360,9 +370,9 @@ def backtest(pedido: PedidoBacktest):
         curvas["carteira_bh"] = (nome, sim_bh.cotas)
         patrimonios["carteira_bh"] = sim_bh.valor
 
-    cdi, para_correlacao = _adicionar_comparativos(pedido.comparativos, carteira, resultado_series,
+    cdi, ipca, para_correlacao = _adicionar_comparativos(pedido.comparativos, carteira, resultado_series,
                                                    curvas, avisos)
-    tabela, mensais = _tabelas(curvas, cdi)
+    tabela, mensais, moveis = _tabelas(curvas, cdi, ipca)
     if com_aportes:
         # comparativos recebem os mesmos aportes nas mesmas datas
         for id_, (_, serie) in curvas.items():
@@ -391,6 +401,7 @@ def backtest(pedido: PedidoBacktest):
         "series": resultado_series,
         "metricas": tabela,
         "mensais": mensais,
+        "janelas_moveis": moveis,
         "correlacao": corr,
         "pesos": [
             {"ticker": t, "inicial": pesos[t], "final": sim.pesos_finais[t]} for t in pesos
@@ -488,9 +499,9 @@ def comparar(pedido: PedidoComparacao):
     # referência para os comparativos: todas as datas das carteiras, na base 100
     indice = sorted(set().union(*(v.index for _, v in curvas.values())))
     referencia = pd.Series(base, index=pd.DatetimeIndex(indice))
-    cdi, para_correlacao = _adicionar_comparativos(pedido.comparativos, referencia, resultado_series,
+    cdi, ipca, para_correlacao = _adicionar_comparativos(pedido.comparativos, referencia, resultado_series,
                                                    curvas, avisos)
-    tabela, mensais = _tabelas(curvas, cdi)
+    tabela, mensais, moveis = _tabelas(curvas, cdi, ipca)
     corr = metricas.correlacao(
         {n: v for n, v in _curvas_carteiras(curvas)} | {n: s for n, s in para_correlacao.values()}
     )
@@ -507,6 +518,7 @@ def comparar(pedido: PedidoComparacao):
         "series": resultado_series,
         "metricas": tabela,
         "mensais": mensais,
+        "janelas_moveis": moveis,
         "correlacao": corr,
         "composicao": composicao,
         "pesos": [],

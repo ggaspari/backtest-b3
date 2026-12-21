@@ -20,6 +20,9 @@ Backtest de carteiras de ações, FIIs e ETFs da B3, com interface web.
 - **Drawdown**: painel abaixo do gráfico com a queda desde o último pico em cada data. O zoom vale
   para os dois painéis.
 - **Métricas**: retorno total, retorno anualizado, volatilidade, Sharpe e drawdown máximo.
+- **Retorno real** (acima do IPCA) e **tempo abaixo do pico**: o maior intervalo entre um pico e a volta a ele.
+- **Janelas móveis**: o retorno de quem ficou 1, 2, 3 ou 5 anos, para cada data de entrada possível: pior,
+  mediana e melhor janela, quantas foram negativas e quantas venceram o CDI.
 - **Retornos mensais**: mapa de calor ano × mês, com o total de cada ano, para a carteira ou
   qualquer comparativo.
 - **Correlação entre ativos**: matriz dos retornos diários no período, com a opção de incluir
@@ -70,6 +73,12 @@ Backtest de carteiras de ações, FIIs e ETFs da B3, com interface web.
   na data em que passa a existir, partindo do valor da carteira naquele dia.
 - O Sharpe usa o CDI como taxa livre de risco (excesso de retorno ÷ volatilidade, anualizados
   com 252 pregões). Não é calculado para o CDI nem para o IPCA.
+- **Janelas móveis:** contam por data de calendário (a janela começa no último pregão até N anos antes) e mostram
+  o retorno ao ano. Uma duração só aparece se houver ao menos 126 datas de saída (~6 meses). Janelas vizinhas têm
+  quase os mesmos dias, então não são experiências independentes. O gráfico tem um ponto a cada 5 pregões; a
+  tabela usa todos.
+- **Retorno real:** retorno ao ano descontado do IPCA médio ao ano. O IPCA é interpolado por dia dentro do mês, e as
+  semanas ainda não publicadas entram com a média do período.
 - A correlação usa os retornos diários nas datas em comum de cada par; pares com menos de
   60 pregões em comum ficam sem valor. CDI e IPCA ficam de fora, porque quase não variam.
 - Na comparação, a janela é a comum a todas as carteiras (a tela avisa qual carteira a limitou),

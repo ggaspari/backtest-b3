@@ -106,11 +106,12 @@ function arquivosDoResultado(r, contexto) {
   ]) });
 
   arquivos.push({ nome: "metricas.csv", texto: csv([
-    ["Série", "Início", "Fim", "Retorno total (%)", "Retorno ao ano (%)", "Volatilidade a.a. (%)",
-     "Sharpe", "Drawdown máx. (%)", "Data do fundo",
+    ["Série", "Início", "Fim", "Retorno total (%)", "Retorno ao ano (%)", "Retorno real ao ano (%)", "Volatilidade a.a. (%)",
+     "Sharpe", "Drawdown máx. (%)", "Data do fundo", "Maior tempo abaixo do pico (dias)", "Pico em", "Recuperado em",
      ...(r.aportes ? ["Total aportado (R$)", "Patrimônio final (R$)", "Lucro (R$)", "TIR a.a. (%)"] : [`Valor final (${unidade})`])],
-    ...r.metricas.map((m) => [m.nome, dataBR(m.inicio), dataBR(m.fim), pct(m.retorno_total), pct(m.cagr),
+    ...r.metricas.map((m) => [m.nome, dataBR(m.inicio), dataBR(m.fim), pct(m.retorno_total), pct(m.cagr), pct(m.real_ao_ano),
       pct(m.volatilidade), num(m.sharpe, 4), pct(m.max_drawdown), dataBR(m.data_fundo),
+      ...(m.abaixo_do_pico ? [m.abaixo_do_pico.dias, dataBR(m.abaixo_do_pico.inicio), m.abaixo_do_pico.recuperado ? dataBR(m.abaixo_do_pico.fim) : "não recuperado"] : ["", "", ""]),
       ...(r.aportes ? [num(m.total_aportado, 2), num(m.patrimonio_final, 2), num(m.lucro, 2), pct(m.tir)] : [num(m.valor_final, 2)])]),
   ]) });
 
@@ -119,6 +120,19 @@ function arquivosDoResultado(r, contexto) {
     ["Série", "Ano", ...meses.map((m) => `${m} (%)`), "Ano (%)"],
     ...r.series.flatMap((s) => (r.mensais[s.id] || []).map((l) => [s.nome, l.ano, ...l.meses.map(pct), pct(l.total)])),
   ]) });
+
+  const janelas = r.janelas_moveis || [];
+  if (janelas.length) {
+    arquivos.push({ nome: "janelas-moveis.csv", texto: csv([
+      ["Janela (anos)", "Série", "Janelas", "Pior ao ano (%)", "Pior: entrada", "Pior: saída", "Mediana ao ano (%)",
+       "Melhor ao ano (%)", "Melhor: entrada", "Melhor: saída", "Negativas (%)", "Venceu o CDI (%)"],
+      ...janelas.flatMap((j) => r.series.filter((s) => j.resumo[s.id]).map((s) => {
+        const l = j.resumo[s.id];
+        return [j.anos, s.nome, l.janelas, pct(l.pior), dataBR(l.pior_inicio), dataBR(l.pior_fim), pct(l.mediana),
+          pct(l.melhor), dataBR(l.melhor_inicio), dataBR(l.melhor_fim), pct(l.negativas), pct(l.venceu_cdi)];
+      })),
+    ]) });
+  }
 
   const c = r.correlacao;
   if (c && c.nomes.length >= 2) {
@@ -160,7 +174,8 @@ function arquivosDoResultado(r, contexto) {
     "Arquivos:",
     "  series-diarias.csv   valor diário de cada curva",
     "  drawdown.csv         queda desde o último pico, em %, de cada curva (sem CDI e IPCA)",
-    "  metricas.csv         retorno, volatilidade, Sharpe (sobre o CDI) e drawdown máximo",
+    "  metricas.csv         retorno (nominal e real), volatilidade, Sharpe (sobre o CDI), drawdown e tempo abaixo do pico",
+    ...(janelas.length ? ["  janelas-moveis.csv   retorno ao ano de todas as janelas de 1, 2, 3 e 5 anos (resumo)"] : []),
     "  retornos-mensais.csv retorno de cada mês e de cada ano, em %",
     ...(c && c.nomes.length >= 2 ? ["  correlacao.csv       correlação dos retornos diários"] : []),
     comp ? "  composicao.csv       ativos e rebalanceamento de cada carteira" : "  alocacao.csv         pesos inicial e final de cada ativo",
