@@ -142,4 +142,4 @@ def test_depois_do_arquivo_segue_com_yahoo(cliente, monkeypatch):
     assert s.iloc[-1] == pytest.approx(117.02 * 1.01 ** 20)  # encadeado nas variações do Yahoo
 
     d = cliente.post("/api/backtest", json={"ativos": [{"ticker": "B5P211", "peso": 100}]}).json()
-    assert any("segue com as variações diárias do Yahoo" in aviso for aviso in d["avisos"])
+    assert any("segue com as variações do Yahoo" in aviso for aviso in d["avisos"])

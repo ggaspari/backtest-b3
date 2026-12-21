@@ -241,13 +241,12 @@ def _avisos_de_dados(series: dict[str, pd.Series], inicio, fim, avisos: list[str
         imp = importacao.info(t)
         if imp:
             fim_imp = pd.Timestamp(imp["fim"])
-            if s.index.max() > fim_imp:
-                avisos.append(f"{t}: depois de {_br(fim_imp)} (fim do arquivo importado) o app segue "
-                              "com as variações diárias do Yahoo.")
+            depois = (f"; depois de {_br(fim_imp)}, segue com as variações do Yahoo"
+                      if s.index.max() > fim_imp else "")
             avisos.append(
                 f"{t} usa dados importados de \"{imp['arquivo']}\" (coluna \"{imp['coluna']}\", "
-                f"{_br(pd.Timestamp(imp['inicio']))} a {_br(pd.Timestamp(imp['fim']))}), no lugar do Yahoo. "
-                "O app usa os preços como estão no arquivo, sem ajuste por proventos."
+                f"{_br(pd.Timestamp(imp['inicio']))} a {_br(fim_imp)}) no lugar do Yahoo{depois}. "
+                "Preços usados como estão no arquivo, sem ajuste por proventos."
             )
     for t, s in series.items():
         if (hoje - s.index.max()).days > DIAS_DEFASAGEM:
