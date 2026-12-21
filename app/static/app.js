@@ -123,8 +123,8 @@ function desenharAtivos() {
     const tr = document.createElement("tr");
     const campo = estado.modo === "peso" ? "peso" : "valor";
     tr.innerHTML = `
-      <td><input type="text" value="${a.ticker}" placeholder="PETR4" aria-label="Ticker"></td>
-      <td class="num"><input type="number" min="0" step="${campo === "peso" ? "0.1" : "100"}" value="${a[campo]}" aria-label="${campo === "peso" ? "Peso %" : "Aporte R$"}"></td>
+      <td><input type="text" value="${escapar(a.ticker)}" placeholder="PETR4" aria-label="Ticker"></td>
+      <td class="num"><input type="number" min="0" step="${campo === "peso" ? "0.1" : "100"}" value="${escapar(a[campo] ?? "")}" aria-label="${campo === "peso" ? "Peso %" : "Aporte R$"}"></td>
       <td class="num so-valor peso-calc"></td>
       <td><span class="status"></span></td>
       <td><button type="button" class="remover" title="remover" aria-label="remover">×</button></td>`;
@@ -219,7 +219,9 @@ async function analisarArquivoImportacao(arquivo) {
     if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : `Erro ${r.status}`);
     importacaoPendente = d;
     $("imp-resumo").innerHTML = `<strong>${d.linhas}</strong> linhas com data, de <strong>${fmtData(d.inicio)}</strong> a <strong>${fmtData(d.fim)}</strong>` +
-      ` (coluna de datas: “${escapar(d.coluna_data)}”).`;
+      ` (coluna de datas: “${escapar(d.coluna_data)}”).` +
+      (d.data_ambigua ? ` <strong>⚠ Dia e mês são ambíguos neste arquivo; li como ${escapar(d.formato_data)}. Confira as datas.</strong>` : "") +
+      (d.descartadas ? ` <strong>⚠ ${d.descartadas} linha(s) sem data reconhecível (esperado: ${escapar(d.formato_data)}) foram descartadas.</strong>` : "");
     $("imp-coluna").innerHTML = d.colunas.map((c) => `<option value="${c.indice}">${escapar(c.nome)}</option>`).join("");
     $("imp-coluna").value = String(d.sugerida);
     mostrarAmostraImportacao();
@@ -653,7 +655,7 @@ function mostrarResultado(r, rolar = true) {
     </tr>`).join("");
 
   $("tb-pesos").innerHTML = r.pesos.map((p) => `
-    <tr><td>${p.ticker}</td><td class="num">${fmtPct(p.inicial)}</td><td class="num">${fmtPct(p.final)}</td></tr>`).join("");
+    <tr><td>${escapar(p.ticker)}</td><td class="num">${fmtPct(p.inicial)}</td><td class="num">${fmtPct(p.final)}</td></tr>`).join("");
 
   const sel = $("sel-mensal");
   const anterior = sel.value;

@@ -83,7 +83,8 @@ Backtest de carteiras de ações, FIIs e ETFs da B3, com interface web.
 
 **Dados e cache**
 
-- As cotações ficam em cache SQLite (`DATA_DIR/cache.sqlite`) por 12 horas.
+- As cotações ficam em cache SQLite (`DATA_DIR/cache.sqlite`) por até 12 horas, renovado depois de cada
+  fechamento. O pregão do dia só entra depois das 18h30 (Brasília); antes disso o preço é parcial.
 - Os índices da B3 são baixados ano a ano: anos fechados ficam em cache para sempre e o ano
   corrente é atualizado a cada 12 horas. Ao iniciar, o servidor já baixa os três em segundo
   plano (desligue com `PRE_AQUECER=0`). O histórico começa em 12/2010 no IFIX, 12/2005 no IDIV
@@ -160,7 +161,7 @@ Ao lado de um ticker que falhou ou tem "dados suspeitos" aparece o link **import
 abre uma janela para enviar um arquivo **CSV** (separado por `;`, `,`, tab ou `|`) ou **Excel
 (.xlsx)** com uma coluna de datas e pelo menos uma de preços. O app:
 
-- encontra sozinho a coluna de datas (`dd/mm/aaaa`, `aaaa-mm-dd` e variações) e o cabeçalho, mesmo
+- encontra sozinho a coluna de datas (`dd/mm/aaaa`, `mm/dd/aaaa`, `aaaa-mm-dd` e variações) e o cabeçalho, mesmo
   em duas linhas com células mescladas, como no histórico do site It Now;
 - aceita números no formato brasileiro (`1.234,56`) ou americano (`1,234.56`);
 - sugere a coluna de fechamento (pode trocar) e mostra quantos pregões, o primeiro e o último valor.
@@ -169,8 +170,8 @@ A série importada fica salva no servidor (`importados.sqlite` na pasta de dados
 Yahoo** para aquele ticker em todo o app, até ser removida em "Dados importados" na seção da
 carteira. O backtest mostra um aviso informando que o ticker usa dados importados.
 
-**Depois do fim do arquivo**, o app continua com as variações diárias do Yahoo, encadeadas no último
-preço importado. Assim o arquivo corrige o trecho com defeito (como o preço congelado do B5P211 de
+**Fora do período do arquivo** (antes do início e depois do fim), o app usa as variações diárias do
+Yahoo, encadeadas nos preços importados. Assim o arquivo corrige o trecho com defeito (como o preço congelado do B5P211 de
 2022 a 2025) sem que o ticker pare na data em que foi baixado; não é preciso reimportar todo mês.
 
 Cuidados:

@@ -6,6 +6,7 @@ import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from datetime import date
 from pathlib import Path
 from typing import Literal
 
@@ -69,8 +70,8 @@ class PedidoBacktest(BaseModel):
     frequencia_aporte: Literal["M", "Q", "S", "A"] = "M"
     comparar_sem_rebalanceamento: bool = False
     comparativos: list[str] = []
-    inicio: str | None = None
-    fim: str | None = None
+    inicio: date | None = None
+    fim: date | None = None
 
 
 # ---------------------------------------------------------------- utilidades
@@ -240,12 +241,13 @@ def _avisos_de_dados(series: dict[str, pd.Series], inicio, fim, avisos: list[str
     for t, s in series.items():
         imp = importacao.info(t)
         if imp:
-            fim_imp = pd.Timestamp(imp["fim"])
-            depois = (f"; depois de {_br(fim_imp)}, segue com as variações do Yahoo"
-                      if s.index.max() > fim_imp else "")
+            ini_imp, fim_imp = pd.Timestamp(imp["inicio"]), pd.Timestamp(imp["fim"])
+            fora = [f"antes de {_br(ini_imp)}"] if s.index.min() < ini_imp and inicio < ini_imp else []
+            fora += [f"depois de {_br(fim_imp)}"] if s.index.max() > fim_imp and fim > fim_imp else []
+            yahoo_fora = f"; {' e '.join(fora)}, segue com as variações do Yahoo" if fora else ""
             avisos.append(
                 f"{t} usa dados importados de \"{imp['arquivo']}\" (coluna \"{imp['coluna']}\", "
-                f"{_br(pd.Timestamp(imp['inicio']))} a {_br(fim_imp)}) no lugar do Yahoo{depois}. "
+                f"{_br(ini_imp)} a {_br(fim_imp)}) no lugar do Yahoo{yahoo_fora}. "
                 "Preços usados como estão no arquivo, sem ajuste por proventos."
             )
     for t, s in series.items():
@@ -287,6 +289,8 @@ def _adicionar_comparativos(pedidos, base: pd.Series, resultado_series: list, cu
         bruto, nome, aprox, aviso_fonte = brutos[chave]
         if aviso_fonte:
             avisos.append(aviso_fonte)
+        if chave == "IPCA":
+            bruto = motor.ancorar_fim_de_mes(bruto, base.index)
         alinhado = bruto.reindex(bruto.index.union(base.index)).ffill()
         alinhado = alinhado.reindex(base.index).loc[bruto.index.min():].dropna()
         if len(alinhado) < 2:
@@ -420,8 +424,8 @@ class CarteiraComparada(BaseModel):
 class PedidoComparacao(BaseModel):
     carteiras: list[CarteiraComparada] = Field(min_length=2, max_length=MAX_COMPARADAS)
     comparativos: list[str] = []
-    inicio: str | None = None
-    fim: str | None = None
+    inicio: date | None = None
+    fim: date | None = None
 
 
 def _composicao(pesos: dict[str, float], rebal: str) -> str:

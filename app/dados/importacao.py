@@ -81,17 +81,34 @@ def ler_linhas(conteudo: bytes, nome: str) -> list[list]:
 
 
 # ---------------------------------------------------------------- interpretação de células
-_FORMATOS_DATA = ("%d/%m/%Y", "%d/%m/%y", "%Y-%m-%d", "%d-%m-%Y", "%d.%m.%Y", "%Y/%m/%d")
+# em caso de empate vale o primeiro: o formato brasileiro tem preferência sobre o americano
+_FORMATOS_DATA = ("%d/%m/%Y", "%d/%m/%y", "%Y-%m-%d", "%d-%m-%Y", "%d.%m.%Y", "%Y/%m/%d",
+                  "%m/%d/%Y", "%m/%d/%y", "%m-%d-%Y")
+_AMERICANO = {"%d/%m/%Y": "%m/%d/%Y", "%d/%m/%y": "%m/%d/%y", "%d-%m-%Y": "%m-%d-%Y"}
 
 
-def _data(v) -> dt.date | None:
+def _formato_da_coluna(valores: list) -> tuple[str, bool]:
+    """(formato que lê mais datas da coluna, se dia e mês são ambíguos).
+
+    O formato é decidido pela coluna inteira: célula a célula, 01/02 americano seria lido
+    como 1º de fevereiro e 02/13 seria descartado, misturando a série sem avisar."""
+    textos = [v for v in valores if isinstance(v, str) and v.strip()]
+    lidas = {f: sum(1 for v in textos if _data(v, (f,))) for f in _FORMATOS_DATA}
+    melhor = max(_FORMATOS_DATA, key=lidas.__getitem__)
+    outro = _AMERICANO.get(melhor)
+    ambiguo = bool(outro and lidas[melhor] and lidas[melhor] == lidas[outro]
+                   and any(_data(v, (melhor,)) != _data(v, (outro,)) for v in textos))
+    return melhor, ambiguo
+
+
+def _data(v, formatos=_FORMATOS_DATA) -> dt.date | None:
     if isinstance(v, dt.datetime):
         return v.date()
     if isinstance(v, dt.date):
         return v
     if isinstance(v, str):
-        t = v.strip()[:10]
-        for f in _FORMATOS_DATA:
+        t = re.split(r"[ T]", v.strip(), maxsplit=1)[0]  # sem a hora, se houver
+        for f in formatos:
             try:
                 d = dt.datetime.strptime(t, f).date()
                 if 1990 <= d.year <= 2100:
@@ -149,12 +166,18 @@ def analisar(linhas: list[list]) -> dict:
 
     contagem = [sum(1 for l in linhas if _data(l[c])) for c in range(largura)]
     col_data = max(range(largura), key=contagem.__getitem__)
-    dados = [l for l in linhas if _data(l[col_data])]
+    formato, ambiguo = _formato_da_coluna([l[col_data] for l in linhas])
+
+    def data(l):
+        return _data(l[col_data], (formato,))
+
+    dados = [l for l in linhas if data(l)]
     if len(dados) < MIN_LINHAS:
         raise ArquivoInvalido(f"encontrei só {len(dados)} linhas com data (mínimo {MIN_LINHAS})")
 
     # cabeçalho: até duas linhas não vazias acima da primeira linha com data
-    primeira = next(i for i, l in enumerate(linhas) if _data(l[col_data]))
+    primeira = next(i for i, l in enumerate(linhas) if data(l))
+    descartadas = sum(1 for l in linhas[primeira:] if l[col_data] not in (None, "") and not data(l))
     acima = [l for l in linhas[:primeira] if any(c not in (None, "") for c in l)][-2:]
     nomes = []
     preenchido = [None] * largura
@@ -181,7 +204,7 @@ def analisar(linhas: list[list]) -> dict:
         positivos = [v for v in valores if v is not None and v > 0]
         if len(positivos) < 0.8 * len(dados):
             continue
-        ordenados = sorted(((_data(l[col_data]), _numero(l[c])) for l in dados), key=lambda x: x[0])
+        ordenados = sorted(((data(l), _numero(l[c])) for l in dados), key=lambda x: x[0])
         validos = [(d, v) for d, v in ordenados if v is not None and v > 0]
         colunas.append({
             "indice": c, "nome": nomes[c], "pontos": len(validos),
@@ -192,12 +215,14 @@ def analisar(linhas: list[list]) -> dict:
         raise ArquivoInvalido("não encontrei nenhuma coluna de preço (números positivos ao lado das datas)")
 
     sugerida = max(colunas, key=lambda x: (_pontuar_coluna(x["nome"]), -x["indice"]))
-    datas = sorted(_data(l[col_data]) for l in dados)
+    datas = sorted(data(l) for l in dados)
     return {
         "coluna_data": nomes[col_data], "linhas": len(dados),
         "inicio": datas[0].isoformat(), "fim": datas[-1].isoformat(),
         "colunas": colunas, "sugerida": sugerida["indice"],
-        "_col_data": col_data,
+        "formato_data": formato.replace("%d", "dd").replace("%m", "mm").replace("%Y", "aaaa").replace("%y", "aa"),
+        "data_ambigua": ambiguo, "descartadas": descartadas,
+        "_col_data": col_data, "_formato": formato,
     }
 
 
@@ -209,7 +234,7 @@ def extrair(linhas: list[list], analise: dict, coluna: int) -> pd.Series:
     for l in linhas:
         if len(l) <= max(cd, coluna):
             continue
-        d, v = _data(l[cd]), _numero(l[coluna])
+        d, v = _data(l[cd], (analise["_formato"],)), _numero(l[coluna])
         if d and v is not None and v > 0:
             pontos[pd.Timestamp(d)] = v
     serie = pd.Series(pontos, dtype=float).sort_index()

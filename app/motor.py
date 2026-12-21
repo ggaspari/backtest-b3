@@ -49,6 +49,21 @@ def alinhar(series: dict[str, pd.Series], inicio, fim) -> pd.DataFrame:
     return df
 
 
+def ancorar_fim_de_mes(indice: pd.Series, pregoes: pd.DatetimeIndex) -> pd.Series:
+    """Traz cada ponto de fim de mês (IPCA) para o último pregão daquele mês.
+
+    Sem isso, quando o mês termina em dia sem pregão (fim de semana, 31/12), a variação só
+    apareceria no mês seguinte. Se as datas acabam no meio do mês, o ponto não é adiantado."""
+    novas = []
+    for d in indice.index:
+        i = pregoes.searchsorted(d, side="right") - 1
+        p = pregoes[i] if i >= 0 else None
+        mesmo_mes = p is not None and (p.year, p.month) == (d.year, d.month)
+        mes_completo = i + 1 < len(pregoes) or (mesmo_mes and (d - p).days <= 5)
+        novas.append(p if mesmo_mes and mes_completo else d)
+    return pd.Series(indice.to_numpy(), index=pd.DatetimeIndex(novas))
+
+
 def pesos_de_valores(valores: dict[str, float]) -> tuple[dict[str, float], float]:
     """Converte aportes em R$ por ativo em pesos (somando 1) e valor total."""
     total = float(sum(valores.values()))

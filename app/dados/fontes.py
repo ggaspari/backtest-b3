@@ -29,20 +29,26 @@ RESERVAS = {
 }
 
 
+_falhas: dict[str, float] = {}  # chave -> última falha ao atualizar uma série que está em cache
+ESPERA_FALHA = 600  # segundos usando o cache vencido antes de tentar baixar de novo
+
+
 def _obter(chave: str, baixar) -> pd.Series:
     serie = cache.ler(chave)
     if serie is not None:
         return serie
+    antiga = cache.ler_qualquer(chave)
+    if antiga is not None and time.time() - _falhas.get(chave, 0) < ESPERA_FALHA:
+        return antiga
     try:
         serie = baixar()
-    except TickerSemDados:
-        raise
-    except Exception:
-        antiga = cache.ler_qualquer(chave)
+    except Exception:  # inclui TickerSemDados: o Yahoo às vezes responde vazio para ticker que existe
         if antiga is not None:
             log.warning("falha ao atualizar %s; usando cache vencido", chave)
+            _falhas[chave] = time.time()
             return antiga
         raise
+    _falhas.pop(chave, None)
     cache.gravar(chave, serie)
     return serie
 
@@ -52,14 +58,14 @@ def normalizar_ticker(ticker: str) -> str:
 
 
 _sem_dados: dict[str, float] = {}  # ticker -> quando foi visto sem dados
-VALIDADE_SEM_DADOS = 3600
+VALIDADE_SEM_DADOS = 600
 
 
 def preco(ticker: str) -> pd.Series:
     t = normalizar_ticker(ticker)
     importada = importacao.obter(t)  # série importada pelo usuário tem prioridade sobre o Yahoo
     if importada is not None:
-        return _estender_com_yahoo(t, importada)
+        return _completar_com_yahoo(t, importada)
     if time.time() - _sem_dados.get(t, 0) < VALIDADE_SEM_DADOS:
         raise TickerSemDados(t)  # evita repetir a espera de ~20s do Yahoo para ticker inexistente
     try:
@@ -69,20 +75,29 @@ def preco(ticker: str) -> pd.Series:
         raise
 
 
-def _estender_com_yahoo(t: str, importada: pd.Series) -> pd.Series:
-    """Depois do fim do arquivo importado, segue com as variações do Yahoo (encadeadas no último
-    preço importado), para o ticker não ficar parado na data do arquivo."""
+DISTANCIA_EMENDA = 10  # dias, no máximo, entre a ponta do arquivo e a data usada na emenda
+
+
+def _completar_com_yahoo(t: str, importada: pd.Series) -> pd.Series:
+    """Antes do início e depois do fim do arquivo importado, usa as variações do Yahoo.
+
+    A emenda é feita numa data que existe nas duas séries, a mais próxima de cada ponta, para
+    um dia que falte no Yahoo não fazer a mesma variação contar duas vezes."""
     try:
         yh = _obter(f"yahoo:{t}", lambda: yahoo.baixar(yahoo.simbolo_yahoo(t)))
     except Exception:
         return importada
-    fim = importada.index.max()
-    base = yh[yh.index <= fim]
-    depois = yh[yh.index > fim]
-    if base.empty or depois.empty or not base.iloc[-1] > 0:
+    comuns = importada.index.intersection(yh.index)
+    if comuns.empty:
         return importada
-    continuacao = depois / base.iloc[-1] * importada.iloc[-1]
-    return pd.concat([importada, continuacao])
+    ini, fim = importada.index[0], importada.index[-1]
+    folga = pd.Timedelta(days=DISTANCIA_EMENDA)
+    partes = [importada]
+    if comuns[0] - ini <= folga:
+        partes.insert(0, yh[yh.index < ini] / yh[comuns[0]] * importada[comuns[0]])
+    if fim - comuns[-1] <= folga:
+        partes.append(yh[yh.index > fim] / yh[comuns[-1]] * importada[comuns[-1]])
+    return pd.concat([p for p in partes if not p.empty])
 
 
 def _chave_cache(chave: str) -> str:

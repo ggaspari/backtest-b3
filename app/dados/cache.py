@@ -12,13 +12,31 @@ import sqlite3
 import tempfile
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pandas as pd
 
 VALIDADE_PADRAO = 12 * 3600  # segundos
 
+# horário de Brasília (sem horário de verão desde 2019); fixo para não depender do fuso do container
+BRASILIA = timezone(timedelta(hours=-3))
+FECHAMENTO = (18, 30)  # com folga sobre o leilão de fechamento e o atraso do Yahoo
+
 _lock = threading.Lock()
+
+
+def agora_brasilia() -> datetime:
+    return datetime.now(BRASILIA)
+
+
+def ultimo_fechamento(agora: datetime | None = None) -> datetime:
+    """Momento do último fechamento de pregão já ocorrido (feriados contam como dia útil)."""
+    agora = agora or agora_brasilia()
+    f = agora.replace(hour=FECHAMENTO[0], minute=FECHAMENTO[1], second=0, microsecond=0)
+    while f > agora or f.weekday() >= 5:
+        f -= timedelta(days=1)
+    return f
 
 
 _pasta: Path | None = None
@@ -63,6 +81,8 @@ def ler(chave: str, validade: float = VALIDADE_PADRAO) -> pd.Series | None:
         ).fetchone()
     if not linha or time.time() - linha[0] > validade:
         return None
+    if validade != float("inf") and linha[0] < ultimo_fechamento().timestamp():
+        return None  # houve um fechamento depois do download: há pregão novo para buscar
     return _desserializar(linha[1])
 
 

@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from . import cache
+
 log = logging.getLogger(__name__)
 
 TEMPO_LIMITE = int(os.environ.get("YAHOO_TIMEOUT", "45"))  # segundos por download
@@ -58,9 +60,18 @@ def baixar(simbolo: str) -> pd.Series:
         raise FalhaYahoo(r.stderr.strip().splitlines()[-1] if r.stderr.strip() else "erro desconhecido")
     obj = json.loads(r.stdout)
     serie = pd.Series(obj["v"], index=pd.DatetimeIndex(obj["d"]), dtype=float)
+    serie = sem_pregao_aberto(serie)
     if serie.empty:
         raise TickerSemDados(simbolo)
     return serie
+
+
+def sem_pregao_aberto(serie: pd.Series) -> pd.Series:
+    """Tira o dia de hoje enquanto o pregão não fechou: o Yahoo devolve o preço do momento
+    como se fosse o fechamento."""
+    limite = pd.Timestamp(cache.ultimo_fechamento().date())
+    hoje = pd.Timestamp(cache.agora_brasilia().date())
+    return serie[(serie.index < hoje) | (serie.index <= limite)]
 
 
 def baixar_direto(simbolo: str) -> pd.Series:
