@@ -481,6 +481,8 @@ def backtest(pedido: PedidoBacktest):
         {t: precos[t] for t in pesos} | {n: s for n, s in para_correlacao.values()}
     )
     corr["ativos"] = list(pesos)
+    contrib = metricas.contribuicoes(sim.ganhos, sim.valor, sim.cotas)
+    dos_ativos = {t: metricas.calcular(precos[t]) for t in pesos}
 
     return {
         "modo": "backtest",
@@ -495,7 +497,10 @@ def backtest(pedido: PedidoBacktest):
         "substitutos": substituidos,
         "correlacao": corr,
         "pesos": [
-            {"ticker": t, "inicial": pesos[t], "final": sim.pesos_finais[t]} for t in pesos
+            {"ticker": t, "inicial": pesos[t], "medio": sim.pesos_medios[t], "final": sim.pesos_finais[t],
+             "retorno_ativo": dos_ativos[t]["retorno_total"], "volatilidade": dos_ativos[t]["volatilidade"],
+             "contribuicao": contrib[t]["retorno"], "ganho": contrib[t]["ganho"], "risco": contrib[t]["risco"]}
+            for t in pesos
         ],
         "aportes": {
             "valor": aporte,

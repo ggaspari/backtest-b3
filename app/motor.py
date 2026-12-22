@@ -124,6 +124,8 @@ class Simulacao:
     aportado: pd.Series     # total aportado acumulado (inclui o valor inicial)
     fluxos: list            # [(data, valor)] dos aportes (sem o inicial)
     pesos_finais: dict
+    ganhos: pd.DataFrame    # R$ que cada ativo ganhou ou perdeu em cada dia (soma = variação sem os aportes)
+    pesos_medios: dict      # média dos pesos no início de cada dia
 
 
 def simular_completo(
@@ -154,11 +156,15 @@ def simular_completo(
     valor = np.empty(n)
     cotas = np.empty(n)
     aportado = np.empty(n)
+    ganhos = np.zeros((n, len(alvo)))
+    soma_pesos = np.zeros(len(alvo))
     fluxos = []
     total_aportado = float(valor_inicial)
     valor[0] = cotas[0] = float(valor_inicial)
     aportado[0] = total_aportado
     for t in range(1, n):
+        ganhos[t] = q * (P[t] - P[t - 1])
+        soma_pesos += q * P[t - 1] / valor[t - 1]
         antes = float(q @ P[t])                  # patrimônio antes de qualquer fluxo do dia
         cotas[t] = cotas[t - 1] * antes / valor[t - 1]
         depois = antes
@@ -182,6 +188,8 @@ def simular_completo(
         aportado=pd.Series(aportado, index=idx),
         fluxos=fluxos,
         pesos_finais=dict(zip(w.index, finais / finais.sum())),
+        ganhos=pd.DataFrame(ganhos, index=idx, columns=w.index),
+        pesos_medios=dict(zip(w.index, soma_pesos / (n - 1))),
     )
 
 

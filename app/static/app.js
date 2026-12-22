@@ -612,7 +612,9 @@ function resumoParaIA(r) {
     correlacao: correlacaoParaIA(r.correlacao),
     ...(r.modo === "comparacao"
       ? { composicao: Object.fromEntries(r.series.filter((s) => s.tipo === "carteira").map((s) => [s.nome, r.composicao[s.id]])) }
-      : { alocacao_pct: r.pesos.map((p) => ({ ativo: p.ticker, inicial: r2(p.inicial * 100), final: r2(p.final * 100) })) }),
+      : { alocacao_pct: r.pesos.map((p) => ({ ativo: p.ticker, inicial: r2(p.inicial * 100), medio: r2(p.medio * 100), final: r2(p.final * 100),
+        parte_do_risco_pct: p.risco == null ? null : r2(p.risco * 100), contribuicao_retorno_pontos: r2(p.contribuicao * 100),
+        retorno_do_ativo_pct: r2(p.retorno_ativo * 100), volatilidade_do_ativo_pct: r2(p.volatilidade * 100) })) }),
     avisos: r.avisos,
   };
 }
@@ -782,8 +784,7 @@ function mostrarResultado(r, rolar = true) {
       <td class="num col-aporte">${fmtPct(m.tir, 2)}</td>
     </tr>`).join("");
 
-  $("tb-pesos").innerHTML = r.pesos.map((p) => `
-    <tr><td>${escapar(p.ticker)}</td><td class="num">${fmtPct(p.inicial)}</td><td class="num">${fmtPct(p.final)}</td></tr>`).join("");
+  desenharContribuicao(r);
 
   const sel = $("sel-mensal");
   const anterior = sel.value;
@@ -798,6 +799,31 @@ function mostrarResultado(r, rolar = true) {
 
   desenharGrafico();
   if (rolar) $("resultado").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// ------------------------------------------------------------------ alocação e contribuição
+const fmtPontos = (x) => (x == null ? "—" : `${fmtNum(x * 100, 1)} p.p.`);
+const celulasContribuicao = (p, comReais) => [fmtPct(p.medio), fmtPct(p.risco), fmtPontos(p.contribuicao),
+  ...(comReais ? [fmtReais(p.ganho)] : []), p.total ? "" : fmtPct(p.retorno_ativo), p.total ? "" : fmtPct(p.volatilidade), fmtPct(p.inicial), fmtPct(p.final)];
+function totalContribuicao(r) {
+  const soma = (k) => r.pesos.reduce((s, p) => s + (p[k] ?? 0), 0);
+  return { ticker: "Carteira", total: true, inicial: soma("inicial"), final: soma("final"), medio: soma("medio"),
+    risco: r.pesos.some((p) => p.risco == null) ? null : soma("risco"), contribuicao: soma("contribuicao"), ganho: soma("ganho") };
+}
+// destaca quem mais pesa no risco e quem mais trouxe retorno
+function fraseContribuicao(r) {
+  if (r.pesos.length < 2 || r.pesos.some((p) => p.risco == null)) return "";
+  const maior = (k) => r.pesos.reduce((a, b) => (b[k] > a[k] ? b : a));
+  const risco = maior("risco"), ret = maior("contribuicao");
+  return `${risco.ticker} respondeu por ${fmtPct(risco.risco, 0)} do risco com ${fmtPct(risco.medio, 0)} do peso médio. ` +
+    `Quem mais trouxe retorno foi ${ret.ticker}: ${fmtPontos(ret.contribuicao)} dos ${fmtPontos(totalContribuicao(r).contribuicao)} da carteira.`;
+}
+
+function desenharContribuicao(r) {
+  const linha = (p) => `<tr><td>${escapar(p.ticker)}</td>${celulasContribuicao(p, r.tem_valor).map((c) => `<td class="num">${c}</td>`).join("")}</tr>`;
+  $("tb-pesos").innerHTML = r.pesos.map(linha).join("");
+  $("tf-pesos").innerHTML = r.pesos.length > 1 ? linha(totalContribuicao(r)) : "";
+  $("frase-contribuicao").textContent = fraseContribuicao(r);
 }
 
 function desenharGrafico() {

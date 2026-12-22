@@ -224,13 +224,20 @@ async function gerarPDF(r, pb) {
         didDrawCell: (d) => { if (d.section === "body" && d.column.index === 0) desenharAmostra(doc, cart[d.row.index].id, d.cell.x + 1, d.cell.y + d.cell.height / 2); },
       });
     } else {
-      titulo("Alocação");
+      titulo("Alocação e contribuição");
+      const frase = fraseContribuicao(r);
+      if (frase) texto(frase, { tam: 8.5, espaco: 1 });
+      const cabC = ["Ativo", "Peso médio", "Parte do risco", "Contribuição", ...(r.tem_valor ? ["Ganho"] : []), "Retorno do ativo", "Volatilidade a.a.", "Peso inicial", "Peso final"];
+      const colunasC = cabC.map((_, i) => i).slice(1);
       doc.autoTable({
-        ...estiloTabela, startY: y, tableWidth: 110, head: [["Ativo", "Peso inicial", "Peso final"]],
-        body: r.pesos.map((p) => [p.ticker, fmtPct(p.inicial), fmtPct(p.final)]),
-        columnStyles: { 1: { halign: "right" }, 2: { halign: "right" } },
-        didParseCell: alinharCabecalho([1, 2]),
+        ...estiloTabela, startY: y, head: [cabC],
+        body: [...r.pesos, ...(r.pesos.length > 1 ? [totalContribuicao(r)] : [])].map((p) => [p.ticker, ...celulasContribuicao(p, r.tem_valor)].map(latin1)),
+        columnStyles: Object.fromEntries(colunasC.map((i) => [i, { halign: "right" }])),
+        didParseCell: (d) => { alinharCabecalho(colunasC)(d); if (d.section === "body" && d.row.index === r.pesos.length) d.cell.styles.fontStyle = "bold"; },
       });
+      depois();
+      texto("Contribuição = quanto do retorno total veio do ativo, em pontos percentuais. Parte do risco = fatia da variação diária da carteira "
+        + "que vem do ativo; negativa quando ele costuma compensar os outros.", { tam: 7, cor: cinza });
     }
 
     // rodapé em todas as páginas

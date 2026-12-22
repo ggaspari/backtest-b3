@@ -149,8 +149,10 @@ function arquivosDoResultado(r, contexto) {
     ]) });
   } else {
     arquivos.push({ nome: "alocacao.csv", texto: csv([
-      ["Ativo", "Peso inicial (%)", "Peso final (%)"],
-      ...r.pesos.map((p) => [p.ticker, pct(p.inicial), pct(p.final)]),
+      ["Ativo", "Peso inicial (%)", "Peso final (%)", "Peso médio (%)", "Parte do risco (%)", "Contribuição para o retorno (p.p.)",
+       ...(r.tem_valor ? ["Ganho (R$)"] : []), "Retorno do ativo (%)", "Volatilidade do ativo a.a. (%)"],
+      ...r.pesos.map((p) => [p.ticker, pct(p.inicial), pct(p.final), pct(p.medio), pct(p.risco), pct(p.contribuicao),
+        ...(r.tem_valor ? [num(p.ganho, 2)] : []), pct(p.retorno_ativo), pct(p.volatilidade)]),
     ]) });
   }
 
@@ -178,7 +180,7 @@ function arquivosDoResultado(r, contexto) {
     ...(janelas.length ? ["  janelas-moveis.csv   retorno ao ano de todas as janelas de 1, 2, 3 e 5 anos (resumo)"] : []),
     "  retornos-mensais.csv retorno de cada mês e de cada ano, em %",
     ...(c && c.nomes.length >= 2 ? ["  correlacao.csv       correlação dos retornos diários"] : []),
-    comp ? "  composicao.csv       ativos e rebalanceamento de cada carteira" : "  alocacao.csv         pesos inicial e final de cada ativo",
+    comp ? "  composicao.csv       ativos e rebalanceamento de cada carteira" : "  alocacao.csv         pesos, contribuição para o retorno e parte do risco de cada ativo",
     "",
     "Formato: CSV com ';' como separador, vírgula decimal e datas dd/mm/aaaa (abre direto no Excel em português).",
     "Fontes: Yahoo Finance (preços ajustados), B3 (IFIX, IDIV, SMLL), Banco Central (CDI, IPCA).",

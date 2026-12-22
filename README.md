@@ -25,6 +25,7 @@ Backtest de carteiras de ações, FIIs e ETFs da B3, com interface web.
   escolhe um substituto (outro ticker ou um índice) para o período em que ele ainda não existia.
 - **Janelas móveis**: o retorno de quem ficou 1, 2, 3 ou 5 anos, para cada data de entrada possível: pior,
   mediana e melhor janela, quantas foram negativas e quantas venceram o CDI.
+- **Contribuição por ativo**: quanto cada ativo trouxe do retorno total e do risco da carteira, ao lado do peso médio.
 - **Retornos mensais**: mapa de calor ano × mês, com o total de cada ano, para a carteira ou
   qualquer comparativo.
 - **Correlação entre ativos**: matriz dos retornos diários no período, com a opção de incluir
@@ -79,6 +80,9 @@ Backtest de carteiras de ações, FIIs e ETFs da B3, com interface web.
   o retorno ao ano. Uma duração só aparece se houver ao menos 126 datas de saída (~6 meses). Janelas vizinhas têm
   quase os mesmos dias, então não são experiências independentes. O gráfico tem um ponto a cada 5 pregões; a
   tabela usa todos.
+- **Contribuição:** a cada dia, o ganho de cada ativo sobre o patrimônio da véspera, acumulado pela cota; a soma dos ativos
+  é o retorno total da carteira. O ganho em R$ inclui os aportes e soma o lucro. A parte do risco é a covariância do
+  ativo com a carteira dividida pela variância da carteira (soma 100%).
 - **Substituto:** antes da primeira cotação do ativo entram as variações diárias do substituto, encadeadas no
   primeiro preço do ativo. É uma aproximação (um índice, por exemplo, não tem taxa de administração): o app mostra a
   correlação e a diferença de retorno no período em comum, avisa no resultado e sombreia o trecho no gráfico.
