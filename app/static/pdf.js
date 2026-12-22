@@ -3,8 +3,8 @@
 // sem depender da impressora instalada (no iOS, impressora monocromática deixava tudo cinza).
 
 const LIBS_PDF = [
-  "https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js",
-  "https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.4/dist/jspdf.plugin.autotable.min.js",
+  "vendor/jspdf-2.5.2.umd.min.js",
+  "vendor/jspdf-autotable-3.8.4.min.js",
 ];
 let libsPdfCarregadas = null;
 

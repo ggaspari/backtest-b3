@@ -504,7 +504,7 @@ function desenharJanelas() {
     xaxis: { gridcolor: grade, linecolor: grade, hoverformat: "saída em %d/%m/%Y" },
     yaxis: { title: { text: estreito ? "" : j.anos > 1 ? `Retorno ao ano em ${nomeJanela(j.anos)} (%)` : "Retorno em 1 ano (%)" },
       gridcolor: grade, zerolinecolor: cssVar("--text-muted"), ticksuffix: "%", hoverformat: ".1f" },
-  }, { responsive: true, displaylogo: false, displayModeBar: false });
+  }, { responsive: true, displaylogo: false, displayModeBar: false, locale: "pt-BR" });
 }
 
 // ------------------------------------------------------------------ comentário por IA

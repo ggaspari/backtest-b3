@@ -257,3 +257,14 @@ def test_comparacao_tem_janelas_moveis(cliente):
     c = [{"nome": n, "ativos": [{"ticker": t, "peso": 100}]} for n, t in (("A", "PETR4"), ("B", "VALE3"))]
     d = cliente.post("/api/comparar", json={"carteiras": c, "comparativos": []}).json()
     assert set(d["janelas_moveis"][0]["resumo"]) == {"c0", "c1"}
+
+
+def test_pagina_nao_depende_de_cdn(cliente):
+    import re
+    estaticos = Path(server.__file__).parent / "static"
+    html = (estaticos / "index.html").read_text()
+    pdf = (estaticos / "pdf.js").read_text()
+    urls = re.findall(r'<(?:script|link)[^>]+(?:src|href)="([^"]+)"', html) + re.findall(r'"(vendor/[^"]+)"', pdf)
+    assert len(urls) >= 8 and not [u for u in urls if u.startswith(("http", "//"))]
+    assert all(cliente.get(f"/{u}").status_code == 200 for u in urls)
+    assert cliente.get("/vendor/plotly-basic-2.35.2.min.js").headers["content-encoding"] == "gzip"

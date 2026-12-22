@@ -98,6 +98,8 @@ Backtest de carteiras de ações, FIIs e ETFs da B3, com interface web.
   corrente é atualizado a cada 12 horas. Ao iniciar, o servidor já baixa os três em segundo
   plano (desligue com `PRE_AQUECER=0`). O histórico começa em 12/2010 no IFIX, 12/2005 no IDIV
   e 08/2005 no SMLL.
+- A página não depende de CDN: Plotly e jsPDF são servidos pelo próprio app (`app/static/vendor`).
+  A internet só é usada para baixar cotações e índices (e no comentário por IA, se ligado).
 - As carteiras salvas ficam em outro arquivo (`DATA_DIR/carteiras.sqlite`), então dá para apagar
   o cache sem perder as carteiras.
 - Uma carteira salva com o período igual à janela máxima não grava datas: ao ser aberta depois,

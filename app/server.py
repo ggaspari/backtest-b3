@@ -12,6 +12,7 @@ from typing import Literal
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
@@ -39,6 +40,7 @@ async def _ciclo_de_vida(_app):
 
 
 app = FastAPI(title="Backtest B3", version=VERSAO, lifespan=_ciclo_de_vida)
+app.add_middleware(GZipMiddleware, minimum_size=2000)  # as séries diárias e o Plotly encolhem bastante
 _pool = ThreadPoolExecutor(max_workers=4)
 
 
