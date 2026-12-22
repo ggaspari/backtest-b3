@@ -240,3 +240,20 @@ def test_comparar_com_aporte_usa_a_cota(cliente):
     # PETR4 e VALE3 sobem na mesma proporção: a cota não depende dos aportes
     assert com["valores"][-1] == pytest.approx(sem["valores"][-1], rel=1e-6)
     assert "aporte de R$ 100,00 mensal" in d["composicao"]["c0"]
+
+
+def test_janelas_moveis_retorno_real_e_tempo_abaixo_do_pico(cliente):
+    d = cliente.post("/api/backtest", json={"ativos": [{"ticker": "PETR4", "peso": 100}], "comparativos": ["CDI"]}).json()
+    assert [j["anos"] for j in d["janelas_moveis"]] == [1, 2, 3, 5]
+    assert set(d["janelas_moveis"][0]["resumo"]) == {"carteira", "CDI"}
+    m = {x["id"]: x for x in d["metricas"]}
+    # o IPCA entra na conta mesmo sem estar entre os comparativos pedidos
+    assert 0 < m["carteira"]["real_ao_ano"] < m["carteira"]["cagr"]
+    assert m["carteira"]["abaixo_do_pico"] is None
+    assert "IPCA" not in m
+
+
+def test_comparacao_tem_janelas_moveis(cliente):
+    c = [{"nome": n, "ativos": [{"ticker": t, "peso": 100}]} for n, t in (("A", "PETR4"), ("B", "VALE3"))]
+    d = cliente.post("/api/comparar", json={"carteiras": c, "comparativos": []}).json()
+    assert set(d["janelas_moveis"][0]["resumo"]) == {"c0", "c1"}

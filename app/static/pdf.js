@@ -122,21 +122,24 @@ async function gerarPDF(r, pb) {
     // métricas (com a amostra de cor/tracejado de cada série)
     titulo("Métricas");
     const comAportes = !!r.aportes;
-    const cab = ["", "Retorno total", "Ao ano", "Volatilidade a.a.", "Sharpe", "Drawdown máx.",
+    const cab = ["", "Retorno total", "Ao ano", "Real a.a.", "Volatilidade a.a.", "Sharpe", "Drawdown máx.", "Abaixo do pico",
       ...(comAportes ? ["Aportado", "Patrimônio final", "Lucro", "TIR a.a."] : r.tem_valor ? ["Valor final"] : [])];
     doc.autoTable({
       ...estiloTabela, startY: y, head: [cab.map(latin1)],
-      body: r.metricas.map((m) => [m.nome, fmtPct(m.retorno_total), fmtPct(m.cagr, 2), fmtPct(m.volatilidade),
-        fmtNum(m.sharpe), fmtPct(m.max_drawdown),
+      // com aportes são 12 colunas: letra e margens menores para cada série caber numa linha
+      styles: { ...estiloTabela.styles, ...(comAportes ? { fontSize: 6.5, cellPadding: { top: 1.1, bottom: 1.1, left: 0.6, right: 0.6 } } : {}) },
+      body: r.metricas.map((m) => [m.nome, fmtPct(m.retorno_total), fmtPct(m.cagr, 2), fmtPct(m.real_ao_ano, 2), fmtPct(m.volatilidade),
+        fmtNum(m.sharpe), fmtPct(m.max_drawdown), fmtDuracao(m.abaixo_do_pico),
         ...(comAportes ? [fmtReais(m.total_aportado), fmtReais(m.patrimonio_final), fmtReais(m.lucro), fmtPct(m.tir, 2)]
           : r.tem_valor ? [fmtReais(m.valor_final)] : [])].map(latin1)),
-      columnStyles: Object.fromEntries(cab.map((_, i) => [i, i ? { halign: "right" } : { cellPadding: { left: 9.5, top: 1.2, bottom: 1.2, right: 1.2 } }])),
+      columnStyles: Object.fromEntries(cab.map((_, i) => [i, i ? { halign: "right", ...(i === 7 ? { minCellWidth: comAportes ? 11 : 14 } : {}) } : { cellPadding: { left: 9.5, top: 1.2, bottom: 1.2, right: 1.2 } }])),
       didParseCell: alinharCabecalho(cab.map((_, i) => i).slice(1)),
       didDrawCell: (d) => { if (d.section === "body" && d.column.index === 0) desenharAmostra(doc, r.metricas[d.row.index].id, d.cell.x + 1, d.cell.y + d.cell.height / 2); },
     });
     depois();
     texto("Período: " + `${fmtData(r.periodo.inicio)} a ${fmtData(r.periodo.fim)}. Sharpe = excesso de retorno sobre o CDI ÷ volatilidade, `
-      + "anualizados (252 pregões). Drawdown = queda desde o último pico.", { tam: 7, cor: cinza, espaco: 3 });
+      + "anualizados (252 pregões). Drawdown = queda desde o último pico. Real = ao ano, descontada a inflação média do IPCA já publicado. "
+      + `Abaixo do pico = maior tempo entre um pico e a volta a ele${$("nota-pico").hidden ? "" : "; * ainda não tinha voltado no fim do período"}.`, { tam: 7, cor: cinza, espaco: 3 });
 
     // comentário por IA, se foi gerado
     if (r.comentario) {
@@ -144,6 +147,21 @@ async function gerarPDF(r, pb) {
       for (const par of r.comentario.texto.split(/\n\s*\n/)) texto(par, { tam: 8.5, espaco: 1.5 });
       texto(`Gerado por IA (${r.comentario.modelo}) a partir dos números desta simulação; pode conter erros e não é `
         + "recomendação de investimento.", { tam: 7, cor: cinza, espaco: 3 });
+    }
+
+    // janelas móveis: todas as durações, só as carteiras
+    const linhasJ = linhasJanelasRelatorio(r);
+    if (linhasJ.length) {
+      titulo("Janelas móveis");
+      const cabJ = ["", "Venceu o CDI", "Pior", "Mediana", "Melhor", "Negativas", "Janelas"];
+      doc.autoTable({
+        ...estiloTabela, startY: y, head: [cabJ], body: linhasJ.map((l) => [l.nome, ...celulasJanela(l)].map(latin1)),
+        columnStyles: Object.fromEntries(cabJ.map((_, i) => [i, i ? { halign: "right" } : { cellPadding: { left: 9.5, top: 1.2, bottom: 1.2, right: 1.2 } }])),
+        didParseCell: alinharCabecalho([1, 2, 3, 4, 5, 6]),
+        didDrawCell: (d) => { if (d.section === "body" && d.column.index === 0) desenharAmostra(doc, linhasJ[d.row.index].id, d.cell.x + 1, d.cell.y + d.cell.height / 2); },
+      });
+      depois();
+      texto(notaJanelas(r), { tam: 7, cor: cinza, espaco: 3 });
     }
 
     // retornos mensais: uma tabela por carteira (no papel não dá para trocar a série)

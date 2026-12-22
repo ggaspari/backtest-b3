@@ -457,6 +457,56 @@ function restaurarDepoisDeImprimir() {
   if (ultimoResultado) mostrarResultado(ultimoResultado, false);
 }
 
+// ------------------------------------------------------------------ janelas móveis
+const nomeJanela = (anos) => `${anos} ${anos === 1 ? "ano" : "anos"}`;
+const fmtDuracao = (p) => !p ? "—" : (p.dias < 60 ? `${p.dias} ${p.dias === 1 ? "dia" : "dias"}` : `${Math.round(p.dias / 30.44)} meses`) + (p.recuperado ? "" : "*");
+const carteirasDe = (r) => r.series.filter((s) => s.tipo === "carteira");
+const notaJanelas = (r) => `Retorno ao ano de quem ficou exatamente 1, 2, 3 ou 5 anos na carteira, para cada data de entrada possível entre ${fmtData(r.periodo.inicio)} e ${fmtData(r.periodo.fim)}. ` +
+  "Janelas vizinhas têm quase os mesmos dias: muitas janelas não significam muitas experiências independentes, e o passado não garante o futuro.";
+
+// linhas para o papel e o PDF, onde não dá para trocar a duração: todas as durações, só as carteiras
+function linhasJanelasRelatorio(r) {
+  return (r.janelas_moveis || []).flatMap((j) => carteirasDe(r).filter((s) => j.resumo[s.id])
+    .map((s) => ({ id: s.id, nome: `${nomeJanela(j.anos)} · ${s.nome}`, ...j.resumo[s.id] })));
+}
+const celulasJanela = (l) => [fmtPct(l.venceu_cdi, 0), fmtPct(l.pior), fmtPct(l.mediana), fmtPct(l.melhor), fmtPct(l.negativas, 0), fmtNum(l.janelas, 0)];
+
+function desenharJanelas() {
+  const r = ultimoResultado, todas = r?.janelas_moveis || [];
+  $("sec-janelas").classList.toggle("sem-janelas", !todas.length);
+  $("nota-janelas").textContent = !r ? "" : todas.length ? notaJanelas(r)
+    : "O período é curto demais: são precisos pelo menos um ano e meio de dados.";
+  $("seg-janelas").innerHTML = "";
+  $("frase-janelas").textContent = "";
+  if (!todas.length) { $("tb-janelas").innerHTML = ""; return; }
+
+  const j = todas.find((x) => x.anos === estado.janela) || todas[0];
+  $("seg-janelas").innerHTML = todas.map((x) => `<label><input type="radio" name="janela" value="${x.anos}" ${x === j ? "checked" : ""}> ${nomeJanela(x.anos)}</label>`).join("");
+  $("frase-janelas").innerHTML = carteirasDe(r).filter((s) => j.resumo[s.id]).map((s) => {
+    const l = j.resumo[s.id];
+    return `<strong>${escapar(s.nome)}</strong>: ` + (l.venceu_cdi == null ? "" : `venceu o CDI em <strong>${fmtPct(l.venceu_cdi, 0)}</strong> das janelas de ${nomeJanela(j.anos)}. `) +
+      `A pior rendeu ${fmtPct(l.pior)}${j.anos > 1 ? " ao ano" : ""}, de ${fmtData(l.pior_inicio)} a ${fmtData(l.pior_fim)}.`;
+  }).join("<br>");
+  const linhas = impressao ? linhasJanelasRelatorio(r)
+    : r.series.filter((s) => j.resumo[s.id]).map((s) => ({ id: s.id, nome: s.nome, ...j.resumo[s.id] }));
+  $("tb-janelas").innerHTML = linhas.map((l) => `<tr><td>${chipHTML(l.id)}${escapar(l.nome)}</td>${celulasJanela(l).map((c, i) =>
+    `<td class="num"${i === 1 ? ` title="${fmtData(l.pior_inicio)} a ${fmtData(l.pior_fim)}"` : i === 3 ? ` title="${fmtData(l.melhor_inicio)} a ${fmtData(l.melhor_fim)}"` : ""}>${c}</td>`).join("")}</tr>`).join("");
+
+  if (impressao || !window.Plotly) return;  // no papel vai só a tabela
+  const estreito = window.innerWidth < 640, texto = cssVar("--text-secondary"), grade = cssVar("--grid");
+  Plotly.react("grafico-janelas", r.series.filter((s) => j.curvas[s.id]).map((s) => ({
+    x: j.curvas[s.id].datas, y: j.curvas[s.id].valores.map((v) => v * 100), name: s.nome, type: "scatter", line: estiloLinha(s.id),
+    ...(marcador(s.id) ? { mode: "lines+markers", marker: marcador(s.id) } : { mode: "lines" }),
+  })), {
+    paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)", font: { family: "system-ui, sans-serif", color: texto, size: 12 },
+    margin: { l: estreito ? 48 : 64, r: 12, t: 8, b: 32 }, hovermode: "x unified", showlegend: false, separators: ",.",
+    hoverlabel: { namelength: -1, bgcolor: cssVar("--surface-1"), bordercolor: cssVar("--border"), font: { color: cssVar("--text-primary") } },
+    xaxis: { gridcolor: grade, linecolor: grade, hoverformat: "saída em %d/%m/%Y" },
+    yaxis: { title: { text: estreito ? "" : j.anos > 1 ? `Retorno ao ano em ${nomeJanela(j.anos)} (%)` : "Retorno em 1 ano (%)" },
+      gridcolor: grade, zerolinecolor: cssVar("--text-muted"), ticksuffix: "%", hoverformat: ".1f" },
+  }, { responsive: true, displaylogo: false, displayModeBar: false });
+}
+
 // ------------------------------------------------------------------ comentário por IA
 let comentarioDisponivel = false;
 const r2 = (x) => (x == null || !Number.isFinite(x) ? null : Math.round(x * 100) / 100);
@@ -478,11 +528,16 @@ function resumoParaIA(r) {
     metricas: r.metricas.map((m) => ({
       serie: m.nome, tipo: tipoDe[m.id] === "carteira" ? "carteira" : "comparativo",
       retorno_total_pct: r2(m.retorno_total * 100), retorno_ao_ano_pct: r2(m.cagr * 100),
+      retorno_real_ao_ano_pct: r2(m.real_ao_ano == null ? null : m.real_ao_ano * 100),
+      maior_tempo_abaixo_do_pico: m.abaixo_do_pico,
       volatilidade_aa_pct: r2(m.volatilidade * 100), sharpe: r2(m.sharpe),
       drawdown_maximo_pct: r2(m.max_drawdown * 100), data_do_fundo: m.data_fundo,
       ...(r.aportes ? { patrimonio_final: r2(m.patrimonio_final), tir_aa_pct: r2(m.tir * 100) } : {}),
     })),
     retornos_anuais_pct: anuais,
+    janelas_moveis: linhasJanelasRelatorio(r).map((l) => ({ janela: l.nome, pior_ao_ano_pct: r2(l.pior * 100), pior_de: l.pior_inicio,
+      pior_ate: l.pior_fim, mediana_ao_ano_pct: r2(l.mediana * 100), melhor_ao_ano_pct: r2(l.melhor * 100),
+      negativas_pct: r2(l.negativas * 100), venceu_cdi_pct: l.venceu_cdi == null ? null : r2(l.venceu_cdi * 100) })),
     correlacao: correlacaoParaIA(r.correlacao),
     ...(r.modo === "comparacao"
       ? { composicao: Object.fromEntries(r.series.filter((s) => s.tipo === "carteira").map((s) => [s.nome, r.composicao[s.id]])) }
@@ -644,9 +699,11 @@ function mostrarResultado(r, rolar = true) {
       <td>${fmtData(m.inicio)} – ${fmtData(m.fim)}</td>
       <td class="num">${fmtPct(m.retorno_total)}</td>
       <td class="num">${fmtPct(m.cagr, 2)}</td>
+      <td class="num">${fmtPct(m.real_ao_ano, 2)}</td>
       <td class="num">${fmtPct(m.volatilidade)}</td>
       <td class="num">${fmtNum(m.sharpe)}</td>
       <td class="num" title="fundo em ${fmtData(m.data_fundo)}">${fmtPct(m.max_drawdown)}</td>
+      <td class="num" title="${m.abaixo_do_pico ? `${m.abaixo_do_pico.dias} dias, de ${fmtData(m.abaixo_do_pico.inicio)} a ${fmtData(m.abaixo_do_pico.fim)}` : ""}">${fmtDuracao(m.abaixo_do_pico)}</td>
       <td class="num col-reais col-sem-aporte">${fmtReais(m.valor_final)}</td>
       <td class="num col-aporte">${fmtReais(m.total_aportado)}</td>
       <td class="num col-aporte">${fmtReais(m.patrimonio_final)}</td>
@@ -662,9 +719,11 @@ function mostrarResultado(r, rolar = true) {
   sel.innerHTML = r.series.filter((x) => r.mensais[x.id]?.length)
     .map((x) => `<option value="${x.id}">${escapar(x.nome)}</option>`).join("");
   if ([...sel.options].some((o) => o.value === anterior)) sel.value = anterior;
+  $("nota-pico").hidden = !r.metricas.some((m) => m.abaixo_do_pico && !m.abaixo_do_pico.recuperado);
   desenharMensal();
   desenharCorrelacao();
   desenharComentario();
+  desenharJanelas();
 
   desenharGrafico();
   if (rolar) $("resultado").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -892,9 +951,10 @@ async function iniciar() {
   document.querySelectorAll("input[name=unidade]").forEach((r) => r.addEventListener("change", desenharGrafico));
   $("log").addEventListener("change", desenharGrafico);
   $("sel-mensal").addEventListener("change", desenharMensal);
+  $("seg-janelas").addEventListener("change", (ev) => { estado.janela = Number(ev.target.value); salvar(); desenharJanelas(); });
   $("corr-cmp").addEventListener("change", desenharCorrelacao);
   let larguraAnterior = window.innerWidth;
-  addEventListener("resize", () => { if ((window.innerWidth < 640) !== (larguraAnterior < 640)) desenharGrafico(); larguraAnterior = window.innerWidth; });
+  addEventListener("resize", () => { if ((window.innerWidth < 640) !== (larguraAnterior < 640)) { desenharGrafico(); desenharJanelas(); } larguraAnterior = window.innerWidth; });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => ultimoResultado && mostrarResultado(ultimoResultado, false));
 
   $("sel-salva").addEventListener("change", async (ev) => {

@@ -112,3 +112,94 @@ def tir(entradas: list[tuple[pd.Timestamp, float]], data_final: pd.Timestamp, va
         if alto - baixo < 1e-10:
             break
     return (baixo + alto) / 2
+
+
+# ---------------------------------------------------------------- inflação
+def inflacao_ao_ano(ipca: pd.Series, inicio: pd.Timestamp, fim: pd.Timestamp) -> float | None:
+    """Inflação média ao ano entre as datas, com o índice interpolado por dia dentro de cada mês.
+
+    O IPCA sai com semanas de atraso: a média usa o trecho já publicado, o que equivale a supor
+    que as semanas que faltam seguiram a média do período. Sem ao menos 180 dias publicados, None.
+    """
+    ipca = ipca.dropna()
+    if ipca.empty or inicio < ipca.index[0]:
+        return None
+    ate = min(fim, ipca.index[-1])
+    dias = (ate - inicio).days
+    if dias < 180:
+        return None
+    x = (ipca.index - ipca.index[0]).days.to_numpy()
+    nivel = np.interp([(d - ipca.index[0]).days for d in (inicio, ate)], x, np.log(ipca.to_numpy()))
+    return float(np.exp((nivel[1] - nivel[0]) * 365.25 / dias) - 1)
+
+
+# ---------------------------------------------------------------- tempo abaixo do pico
+def tempo_abaixo_do_pico(valores: pd.Series) -> dict | None:
+    """Trecho mais longo entre um pico e a volta a ele, em dias corridos.
+
+    Se o pico ainda não foi recuperado no fim da série, conta até a última data (recuperado=False).
+    None se a série nunca caiu.
+    """
+    v = valores.dropna()
+    no_pico = (v >= v.cummax() * (1 - 1e-9)).to_numpy()
+    posicoes = np.flatnonzero(no_pico)
+    trechos = [(v.index[a], v.index[b], True) for a, b in zip(posicoes[:-1], posicoes[1:]) if b - a > 1]
+    if not no_pico[-1]:
+        trechos.append((v.index[posicoes[-1]], v.index[-1], False))
+    if not trechos:
+        return None
+    ini, fim, recuperado = max(trechos, key=lambda t: t[1] - t[0])
+    return {"dias": int((fim - ini).days), "inicio": ini.strftime("%Y-%m-%d"),
+            "fim": fim.strftime("%Y-%m-%d"), "recuperado": recuperado}
+
+
+# ---------------------------------------------------------------- janelas móveis
+ANOS_JANELAS = (1, 2, 3, 5)
+MIN_JANELAS = 126  # ~6 meses de datas finais; com menos, o resumo seria quase uma janela só
+
+
+def retornos_moveis(valores: pd.Series, anos: int) -> pd.DataFrame:
+    """Retorno ao ano de quem ficou exatamente `anos` anos, para cada data final possível.
+
+    Índice: data final. Colunas: "inicio" (último pregão até `anos` anos antes) e "retorno"."""
+    v = valores.dropna()
+    pos = v.index.searchsorted(v.index - pd.DateOffset(years=anos), side="right") - 1
+    ok = pos >= 0
+    x = v.to_numpy()
+    ret = (x[ok] / x[pos[ok]]) ** (1 / anos) - 1
+    return pd.DataFrame({"inicio": v.index[pos[ok]], "retorno": ret}, index=v.index[ok])
+
+
+def janelas_moveis(curvas: dict[str, pd.Series], cdi: pd.Series | None = None) -> list[dict]:
+    """Resumo e curva dos retornos móveis de cada série, para cada tamanho de janela que couber.
+
+    O resumo usa todas as datas finais; a curva, para o gráfico, um ponto a cada 5 pregões."""
+    saida = []
+    for anos in ANOS_JANELAS:
+        resumo, pontos = {}, {}
+        for id_, serie in curvas.items():
+            m = retornos_moveis(serie, anos)
+            if len(m) < MIN_JANELAS:
+                continue
+            r = m["retorno"]
+            venceu = None
+            if cdi is not None and id_ != "CDI":
+                alinhado = cdi.reindex(cdi.index.union(serie.index)).ffill().reindex(serie.index)
+                rf = retornos_moveis(alinhado, anos)["retorno"].reindex(r.index).dropna()
+                if len(rf) == len(r):
+                    venceu = float((r > rf).mean())
+            pior, melhor = r.idxmin(), r.idxmax()
+            resumo[id_] = {
+                "janelas": int(len(r)),
+                "pior": float(r[pior]), "mediana": float(r.median()), "melhor": float(r[melhor]),
+                "pior_inicio": m["inicio"][pior].strftime("%Y-%m-%d"), "pior_fim": pior.strftime("%Y-%m-%d"),
+                "melhor_inicio": m["inicio"][melhor].strftime("%Y-%m-%d"), "melhor_fim": melhor.strftime("%Y-%m-%d"),
+                "negativas": float((r < 0).mean()),
+                "venceu_cdi": venceu,
+            }
+            amostra = r.iloc[::-1].iloc[::5].iloc[::-1]  # conta do fim, para incluir a última data
+            pontos[id_] = {"datas": [d.strftime("%Y-%m-%d") for d in amostra.index],
+                           "valores": [round(float(x), 5) for x in amostra]}
+        if resumo:
+            saida.append({"anos": anos, "resumo": resumo, "curvas": pontos})
+    return saida
