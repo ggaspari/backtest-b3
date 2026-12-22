@@ -43,6 +43,8 @@ lembrando que janelas vizinhas se sobrepõem e não são experiências independe
 - o efeito do rebalanceamento e dos aportes, quando houver;
 - quanto o resultado depende do período analisado (anos excepcionais, crises incluídas ou não) e os \
 avisos de dados suspeitos, quando houver.
+Se um aviso disser que um substituto foi usado antes de um ativo existir, diga que esse trecho é uma \
+aproximação.
 Numa comparação de carteiras, compare as carteiras entre si em vez de analisar cada uma isoladamente.
 
 Baseie-se só nos números do resumo; não invente dados nem cite fatos de mercado que não estejam nele. \

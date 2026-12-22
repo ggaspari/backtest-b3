@@ -49,15 +49,22 @@ class Ativo(BaseModel):
     ticker: str = Field(min_length=1, max_length=20)
     peso: float | None = None   # % (modo "peso")
     valor: float | None = None  # R$ (modo "valor")
+    substituto: str | None = Field(default=None, max_length=20)  # ticker ou índice usado antes de o ativo existir
 
     @field_validator("ticker")
     @classmethod
     def _normaliza(cls, v: str) -> str:
         return fontes.normalizar_ticker(v)
 
+    @field_validator("substituto")
+    @classmethod
+    def _normaliza_substituto(cls, v: str | None) -> str | None:
+        return (fontes.normalizar_ticker(v) or None) if v else None
+
 
 class PedidoJanela(BaseModel):
     tickers: list[str] = Field(min_length=1, max_length=50)
+    substitutos: dict[str, str] = {}  # ticker -> substituto
 
 
 FREQUENCIAS_APORTE = {"M": "mensal", "Q": "trimestral", "S": "semestral", "A": "anual"}
@@ -105,6 +112,72 @@ def _tentar_preco(ticker: str) -> pd.Series | None:
     except Exception as exc:  # falha de rede etc.
         log.exception("erro ao baixar %s", ticker)
         raise HTTPException(502, f"Falha ao consultar dados de {ticker}: {exc}") from exc
+
+
+def _serie_do_substituto(id_: str) -> tuple[pd.Series, str]:
+    """(série, nome) de um substituto: índice da lista de comparativos ou ticker."""
+    if id_ == "IPCA":
+        raise HTTPException(422, "O IPCA é mensal e não serve de substituto")
+    if id_ in fontes.COMPARATIVOS:
+        achado = _tentar_comparativo(id_)
+        if achado is None:
+            raise HTTPException(502, f"Não foi possível obter {id_}, usado como substituto. Tente de novo.")
+        return achado[0], achado[1]
+    serie = _tentar_preco(id_)
+    if serie is None:
+        raise HTTPException(422, f"Sem dados para o substituto {id_}")
+    return serie, id_
+
+
+def _estender(ticker: str, serie: pd.Series, substituto: str) -> tuple[pd.Series, dict]:
+    """Série prolongada para trás com o substituto e o que a tela precisa saber da emenda."""
+    if substituto == ticker:
+        raise HTTPException(422, f"{ticker} não pode ser substituto dele mesmo")
+    outra, nome = _serie_do_substituto(substituto)
+    completa = motor.emendar_antes(serie, outra)
+    return completa, {
+        "ticker": ticker, "substituto": substituto, "nome": nome,
+        "emenda": _data(serie.index[0]), "inicio": _data(completa.index[0]),
+        "estendeu": len(completa) > len(serie), "aderencia": metricas.aderencia(serie, outra),
+    }
+
+
+def _aplicar_substitutos(substitutos: dict[str, str | None], series: dict[str, pd.Series]
+                         ) -> tuple[dict[str, pd.Series], list[dict]]:
+    completas, emendas = dict(series), []
+    for t, s in substitutos.items():
+        if s and t in completas:
+            completas[t], info = _estender(t, series[t], s)
+            emendas.append(info)
+    return completas, emendas
+
+
+def _num(x: float, casas: int) -> str:
+    return f"{x:.{casas}f}".replace(".", ",")
+
+
+def _avisos_de_substitutos(emendas: list[dict], inicio, avisos: list[str]) -> list[dict]:
+    """Avisa sobre os substitutos que entraram mesmo no período simulado; devolve só esses."""
+    usadas = []
+    for e in emendas:
+        if not e["estendeu"]:
+            texto = f"O substituto {e['nome']} não prolonga {e['ticker']}: não há dados dele antes de {_br(pd.Timestamp(e['emenda']))}."
+        elif pd.Timestamp(e["emenda"]) > inicio:
+            usadas.append(e)
+            a = e["aderencia"]
+            medida = ""
+            if a and a["correlacao"] is not None:
+                dif = a["diferenca_ao_ano"]
+                medida = (f". No período em comum ({_num(a['anos'], 1)} anos), a correlação diária foi "
+                          f"{_num(a['correlacao'], 2)} e {e['ticker']} rendeu {_num(abs(dif) * 100, 1)}% ao ano a "
+                          f"{'menos' if dif < 0 else 'mais'} que o substituto")
+            texto = (f"{e['ticker']} só tem cotação desde {_br(pd.Timestamp(e['emenda']))}; antes disso a simulação usa "
+                     f"{e['nome']} como substituto, o que é uma aproximação{medida}.")
+        else:
+            continue
+        if texto not in avisos:
+            avisos.append(texto)
+    return usadas
 
 
 def _tentar_comparativo(chave: str):
@@ -162,7 +235,9 @@ def validar(ticker: str):
 
 @app.post("/api/janela")
 def janela(pedido: PedidoJanela):
-    series = _carregar_precos(pedido.tickers)
+    series, _ = _aplicar_substitutos(
+        {fontes.normalizar_ticker(t): fontes.normalizar_ticker(s) for t, s in pedido.substitutos.items()},
+        _carregar_precos(pedido.tickers))
     try:
         j = motor.calcular_janela(series)
     except ValueError as exc:
@@ -177,6 +252,15 @@ def janela(pedido: PedidoJanela):
             for t, s in series.items()
         },
     }
+
+
+@app.get("/api/substituto")
+def avaliar_substituto(ticker: str, substituto: str):
+    """Até onde o substituto prolonga o ativo e quanto os dois andaram juntos."""
+    t, s = fontes.normalizar_ticker(ticker), fontes.normalizar_ticker(substituto)
+    if not t or not s:
+        raise HTTPException(422, "Informe o ticker e o substituto")
+    return _estender(t, _carregar_precos([t])[t], s)[1]
 
 
 def _pesos_da_carteira(c, prefixo: str = "") -> tuple[dict[str, float], float, bool]:
@@ -238,7 +322,9 @@ def _ajustar_periodo(pedido, jan: motor.Janela, avisos: list[str]) -> tuple[pd.T
     return inicio, fim
 
 
-def _avisos_de_dados(series: dict[str, pd.Series], inicio, fim, avisos: list[str]) -> None:
+def _avisos_de_dados(series: dict[str, pd.Series], inicio, fim, avisos: list[str],
+                     completas: list[tuple[str, pd.Series]] | None = None) -> None:
+    """`completas`: séries já com os substitutos, para verificar a qualidade do que foi simulado."""
     hoje = pd.Timestamp.today().normalize()
     for t, s in series.items():
         imp = importacao.info(t)
@@ -255,14 +341,14 @@ def _avisos_de_dados(series: dict[str, pd.Series], inicio, fim, avisos: list[str
     for t, s in series.items():
         if (hoje - s.index.max()).days > DIAS_DEFASAGEM:
             avisos.append(f"{t} não tem cotação desde {_br(s.index.max())} (deslistado ou ticker trocado?).")
-    for t, s in series.items():
+    for t, s in completas if completas is not None else series.items():
         achados = qualidade.problemas(s, inicio, fim)
         if achados:
             mais = f" e mais {len(achados) - 2} trecho(s)" if len(achados) > 2 else ""
-            avisos.append(
-                f"Dados suspeitos de {t}: {'; '.join(achados[:2])}{mais}. Pode ser falta de "
-                "negócios (ativo pouco líquido na época) ou erro na fonte; o resultado pode estar distorcido."
-            )
+            texto = (f"Dados suspeitos de {t}: {'; '.join(achados[:2])}{mais}. Pode ser falta de "
+                     "negócios (ativo pouco líquido na época) ou erro na fonte; o resultado pode estar distorcido.")
+            if texto not in avisos:
+                avisos.append(texto)
 
 
 def _alinhar(series: dict[str, pd.Series], inicio, fim) -> pd.DataFrame:
@@ -340,13 +426,15 @@ def backtest(pedido: PedidoBacktest):
     avisos: list[str] = []
     pesos, valor_inicial, tem_valor = _pesos_da_carteira(pedido)
 
-    series = _carregar_precos(list(pesos))
+    originais = _carregar_precos(list(pesos))
+    series, emendas = _aplicar_substitutos({a.ticker: a.substituto for a in pedido.ativos}, originais)
     try:
         jan = motor.calcular_janela(series)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     inicio, fim = _ajustar_periodo(pedido, jan, avisos)
-    _avisos_de_dados(series, inicio, fim, avisos)
+    substituidos = _avisos_de_substitutos(emendas, inicio, avisos)
+    _avisos_de_dados(originais, inicio, fim, avisos, list(series.items()))
     precos = _alinhar(series, inicio, fim)
 
     nome_rebal = motor.REBALANCEAMENTOS[pedido.rebalanceamento]
@@ -404,6 +492,7 @@ def backtest(pedido: PedidoBacktest):
         "metricas": tabela,
         "mensais": mensais,
         "janelas_moveis": moveis,
+        "substitutos": substituidos,
         "correlacao": corr,
         "pesos": [
             {"ticker": t, "inicial": pesos[t], "final": sim.pesos_finais[t]} for t in pesos
@@ -461,12 +550,18 @@ def comparar(pedido: PedidoComparacao):
     pesos_por = [p[0] for p in preparadas]
 
     todos = list(dict.fromkeys(t for p in pesos_por for t in p))
-    series = _carregar_precos(todos)
+    originais = _carregar_precos(todos)
+    # o mesmo ativo pode ter substitutos diferentes em cada carteira: séries por carteira
+    series_por, emendas = [], []
+    for c, pesos in zip(pedido.carteiras, pesos_por):
+        s, e = _aplicar_substitutos({a.ticker: a.substituto for a in c.ativos}, {t: originais[t] for t in pesos})
+        series_por.append(s)
+        emendas += e
 
     janelas = []
-    for i, pesos in enumerate(pesos_por):
+    for i in range(len(pesos_por)):
         try:
-            janelas.append(motor.calcular_janela({t: series[t] for t in pesos}))
+            janelas.append(motor.calcular_janela(series_por[i]))
         except ValueError as exc:
             raise HTTPException(422, f"{nomes[i]}: {exc}") from exc
     i_ini = max(range(len(janelas)), key=lambda i: janelas[i].inicio)
@@ -482,12 +577,13 @@ def comparar(pedido: PedidoComparacao):
     if not pedido.inicio and any(j.inicio < comum.inicio for j in janelas):
         avisos.append(f"Janela comum a todas as carteiras começa em {_br(comum.inicio)}, "
                       f"limitada por {comum.limitante_inicio}.")
-    _avisos_de_dados(series, inicio, fim, avisos)
+    substituidos = _avisos_de_substitutos(emendas, inicio, avisos)
+    _avisos_de_dados(originais, inicio, fim, avisos, [par for s in series_por for par in s.items()])
 
     base = 100.0
     resultado_series, curvas, composicao = [], {}, {}
     for i, (c, pesos) in enumerate(zip(pedido.carteiras, pesos_por)):
-        precos = _alinhar({t: series[t] for t in pesos}, inicio, fim)
+        precos = _alinhar(series_por[i], inicio, fim)
         # cada carteira simula com o próprio valor inicial e aportes; compara-se a cota, na base 100
         sim = motor.simular_completo(precos, pesos, preparadas[i][1], c.rebalanceamento,
                                      c.aporte or 0.0, c.frequencia_aporte)
@@ -521,6 +617,7 @@ def comparar(pedido: PedidoComparacao):
         "metricas": tabela,
         "mensais": mensais,
         "janelas_moveis": moveis,
+        "substitutos": substituidos,
         "correlacao": corr,
         "composicao": composicao,
         "pesos": [],

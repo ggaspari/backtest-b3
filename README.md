@@ -21,6 +21,8 @@ Backtest de carteiras de ações, FIIs e ETFs da B3, com interface web.
   para os dois painéis.
 - **Métricas**: retorno total, retorno anualizado, volatilidade, Sharpe e drawdown máximo.
 - **Retorno real** (acima do IPCA) e **tempo abaixo do pico**: o maior intervalo entre um pico e a volta a ele.
+- **Histórico estendido**: um ativo novo não precisa encurtar o backtest; no ativo que limita a janela, "estender"
+  escolhe um substituto (outro ticker ou um índice) para o período em que ele ainda não existia.
 - **Janelas móveis**: o retorno de quem ficou 1, 2, 3 ou 5 anos, para cada data de entrada possível: pior,
   mediana e melhor janela, quantas foram negativas e quantas venceram o CDI.
 - **Retornos mensais**: mapa de calor ano × mês, com o total de cada ano, para a carteira ou
@@ -77,6 +79,9 @@ Backtest de carteiras de ações, FIIs e ETFs da B3, com interface web.
   o retorno ao ano. Uma duração só aparece se houver ao menos 126 datas de saída (~6 meses). Janelas vizinhas têm
   quase os mesmos dias, então não são experiências independentes. O gráfico tem um ponto a cada 5 pregões; a
   tabela usa todos.
+- **Substituto:** antes da primeira cotação do ativo entram as variações diárias do substituto, encadeadas no
+  primeiro preço do ativo. É uma aproximação (um índice, por exemplo, não tem taxa de administração): o app mostra a
+  correlação e a diferença de retorno no período em comum, avisa no resultado e sombreia o trecho no gráfico.
 - **Retorno real:** retorno ao ano descontado do IPCA médio ao ano. O IPCA é interpolado por dia dentro do mês, e as
   semanas ainda não publicadas entram com a média do período.
 - A correlação usa os retornos diários nas datas em comum de cada par; pares com menos de
@@ -303,7 +308,8 @@ O cache e as carteiras salvas ficam em `/DATA/AppData/backtest-b3/data`. Para ba
 - `GET /healthz`: verificação de saúde e versão.
 - `GET /api/opcoes`: comparativos e tipos de rebalanceamento disponíveis.
 - `GET /api/validar?ticker=PETR4`: se o ticker tem dados, desde quando e se há dados suspeitos.
-- `POST /api/janela` `{"tickers": [...]}`: janela máxima em comum e o ativo que a limita.
+- `POST /api/janela` `{"tickers": [...], "substitutos": {"NSDV11": "IDIV"}}`: janela máxima em comum e o ativo que a limita.
+- `GET /api/substituto?ticker=NSDV11&substituto=IDIV`: até onde o substituto prolonga o ativo e a semelhança entre os dois.
 - `POST /api/backtest`: simulação completa (veja `PedidoBacktest` em `app/server.py`).
 - `POST /api/comparar` `{"carteiras": [{"nome": "...", "ativos": [...], "rebalanceamento": "..."}, ...]}`:
   de 2 a 5 carteiras na janela comum (veja `PedidoComparacao` em `app/server.py`).

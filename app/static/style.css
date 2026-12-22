@@ -168,6 +168,7 @@ button.leve:disabled { opacity: .4; cursor: default; }
   .janelas th:last-child, .janelas td:last-child { display: none; }
 }
 #grafico-janelas { width: 100%; height: 300px; }
+#sub-id { text-transform: uppercase; }
 #frase-janelas { margin: 4px 0 8px; font-size: .9rem; }
 .sem-janelas .rolagem, .sem-janelas #grafico-janelas { display: none; }
 
@@ -276,7 +277,7 @@ button.leve:disabled { opacity: .4; cursor: default; }
 .lista-importados { list-style: none; padding: 0; margin: 4px 0; }
 .lista-importados li { padding: 6px 0; border-bottom: 1px solid var(--border); }
 .lista-importados .detalhe { color: var(--text-secondary); font-size: .8rem; }
-.status a.link-importar { color: var(--accent); margin-left: 6px; cursor: pointer; white-space: nowrap; }
+.status a.link-importar, .status a.link-substituto { color: var(--accent); margin-left: 6px; cursor: pointer; white-space: nowrap; }
 .status.importado::before { content: "⇪ "; }
 .dialogo { max-width: 560px; width: calc(100% - 32px); background: var(--surface-1); color: var(--text-primary);
   border: 1px solid var(--border); border-radius: 10px; padding: 18px 20px; }

@@ -130,7 +130,9 @@ function desenharAtivos() {
       <td><button type="button" class="remover" title="remover" aria-label="remover">×</button></td>`;
     const [inTicker, inValor] = tr.querySelectorAll("input");
     inTicker.addEventListener("change", () => {
-      a.ticker = inTicker.value.trim().toUpperCase().replace(/\.SA$/, "");
+      const novo = inTicker.value.trim().toUpperCase().replace(/\.SA$/, "");
+      if (novo !== a.ticker) delete a.substituto;  // o substituto era do ativo anterior
+      a.ticker = novo;
       inTicker.value = a.ticker;
       salvar(); validarTicker(a.ticker, tr); atualizarJanela();
     });
@@ -187,7 +189,69 @@ function mostrarValidacao(ticker, tr) {
     a.addEventListener("click", () => abrirImportacao(ticker));
     st.append(a);
   }
+  // estender: oferecido no ativo que limita o início da janela
+  const ativo = estado.ativos.find((x) => x.ticker === ticker);
+  if (v.ok && ativo && (ativo.substituto || janelaMax?.limitante_inicio === ticker)) {
+    if (ativo.substituto) st.append(` · antes: ${nomesCmp[ativo.substituto] || ativo.substituto}`);
+    const a = document.createElement("a");
+    a.className = "link-substituto"; a.textContent = ativo.substituto ? "mudar" : "estender";
+    a.title = "Usar outro ativo ou índice antes de este existir";
+    a.addEventListener("click", () => abrirSubstituto(ativo));
+    st.append(a);
+  }
 }
+
+// ------------------------------------------------------------------ histórico estendido por substituto
+let ativoDoSubstituto = null, avaliacao = 0;
+let substitutoAvaliado = null;  // {id, serve}: evita reavaliar (e desligar o botão) quando o campo só perde o foco
+
+function abrirSubstituto(ativo) {
+  ativoDoSubstituto = ativo;
+  $("sub-ticker").textContent = ativo.ticker;
+  $("sub-id").value = ativo.substituto || "";
+  $("sub-remover").hidden = !ativo.substituto;
+  $("lista-substitutos").innerHTML = Object.entries(nomesCmp).filter(([id]) => id !== "IPCA")
+    .map(([id, nome]) => `<option value="${escapar(id)}">${escapar(nome)}</option>`).join("");
+  substitutoAvaliado = null;
+  $("dlg-substituto").showModal();
+  avaliarSubstituto();
+}
+
+const idSubstituto = () => $("sub-id").value.trim().toUpperCase().replace(/\.SA$/, "");
+
+async function avaliarSubstituto() {
+  const id = idSubstituto();
+  if (substitutoAvaliado?.id === id) { $("sub-usar").disabled = !substitutoAvaliado.serve; return; }
+  substitutoAvaliado = null;
+  const vez = ++avaliacao, ticker = ativoDoSubstituto.ticker;
+  $("sub-erro").textContent = ""; $("sub-usar").disabled = true;
+  $("sub-previa").textContent = id ? "Verificando…" : "";
+  if (!id) return;
+  try {
+    const e = await api(`/api/substituto?ticker=${encodeURIComponent(ticker)}&substituto=${encodeURIComponent(id)}`);
+    if (vez !== avaliacao) return;  // o campo mudou enquanto a resposta vinha
+    const a = e.aderencia;
+    $("sub-previa").innerHTML = !e.estendeu ? `${escapar(e.nome)} não tem dados antes de ${fmtData(e.emenda)}: não prolonga o histórico.`
+      : `Histórico desde <strong>${fmtData(e.inicio)}</strong>, com ${escapar(e.nome)} até ${fmtData(e.emenda)}. ` +
+        (a && a.correlacao != null ? `Nos ${fmtNum(a.anos, 1)} anos em comum, a correlação diária foi <strong>${fmtNum(a.correlacao)}</strong> e ` +
+          `${escapar(ticker)} rendeu ${fmtPct(Math.abs(a.diferenca_ao_ano))} ao ano <strong>${a.diferenca_ao_ano < 0 ? "a menos" : "a mais"}</strong>.` +
+          (a.correlacao < 0.8 ? ` <strong>⚠ Os dois andaram pouco juntos: o trecho estendido pode enganar.</strong>` : "")
+          : "Há poucos dias em comum para medir a semelhança.");
+    $("sub-usar").disabled = !e.estendeu;
+    substitutoAvaliado = { id, serve: e.estendeu };
+  } catch (err) {
+    if (vez !== avaliacao) return;
+    $("sub-previa").textContent = ""; $("sub-erro").textContent = err.message;
+  }
+}
+
+function definirSubstituto(id) {
+  if (id) ativoDoSubstituto.substituto = id; else delete ativoDoSubstituto.substituto;
+  $("dlg-substituto").close();
+  salvar(); desenharAtivos(); atualizarJanela();
+}
+
+const substitutosDaTela = () => Object.fromEntries(estado.ativos.filter((a) => a.ticker && a.substituto).map((a) => [a.ticker, a.substituto]));
 
 // ------------------------------------------------------------------ importação manual de dados
 let importacaoPendente = null;  // {token, colunas, ...} da última análise
@@ -282,12 +346,18 @@ function atualizarJanela() {
     const info = $("info-janela");
     if (!tickers.length) { janelaMax = null; info.textContent = "Informe os tickers para calcular a janela disponível."; return; }
     try {
-      janelaMax = await api("/api/janela", { tickers });
+      const antiga = janelaMax;
+      janelaMax = await api("/api/janela", { tickers, substitutos: substitutosDaTela() });
+      // se o período estava no limite da janela anterior, acompanha a nova (ex.: histórico estendido)
+      if (antiga && $("inicio").value === antiga.inicio) $("inicio").value = janelaMax.inicio;
+      if (antiga && $("fim").value === antiga.fim) $("fim").value = janelaMax.fim;
       info.textContent = `Janela disponível: ${fmtData(janelaMax.inicio)} a ${fmtData(janelaMax.fim)} ` +
         `(início limitado por ${janelaMax.limitante_inicio}).`;
       for (const el of [$("inicio"), $("fim")]) { el.min = janelaMax.inicio; el.max = janelaMax.fim; }
       if (!$("inicio").value || $("inicio").value < janelaMax.inicio) $("inicio").value = janelaMax.inicio;
       if (!$("fim").value || $("fim").value > janelaMax.fim) $("fim").value = janelaMax.fim;
+      // o link "estender" depende de quem limita a janela
+      document.querySelectorAll("#tb-ativos tr").forEach((tr, i) => { const t = estado.ativos[i]?.ticker; if (t && validacoes[t]) mostrarValidacao(t, tr); });
     } catch (e) { janelaMax = null; info.textContent = e.message; }
   }, 300);
 }
@@ -307,7 +377,7 @@ function coletarConfig() {
   const inicio = $("inicio").value, fim = $("fim").value;
   return {
     modo: estado.modo,
-    ativos: estado.ativos.filter((a) => a.ticker).map((a) => ({ ticker: a.ticker, peso: numOuNulo(a.peso), valor: numOuNulo(a.valor) })),
+    ativos: estado.ativos.filter((a) => a.ticker).map((a) => ({ ticker: a.ticker, peso: numOuNulo(a.peso), valor: numOuNulo(a.valor), substituto: a.substituto || null })),
     valor_inicial: numOuNulo($("valor-inicial").value),
     rebalanceamento: estado.rebal,
     aporte: numOuNulo($("aporte").value),
@@ -322,7 +392,7 @@ function coletarConfig() {
 
 function aplicarConfig(d) {
   estado.modo = d.modo;
-  estado.ativos = d.ativos.map((a) => ({ ticker: a.ticker, peso: a.peso ?? "", valor: a.valor ?? "" }));
+  estado.ativos = d.ativos.map((a) => ({ ticker: a.ticker, peso: a.peso ?? "", valor: a.valor ?? "", ...(a.substituto ? { substituto: a.substituto } : {}) }));
   $("valor-inicial").value = d.valor_inicial ?? "";
   $("aporte").value = d.aporte ?? "";
   $("freq-aporte").value = d.frequencia_aporte || "M";
@@ -414,7 +484,8 @@ function parametrosDoPedido(p) {
   if (!p) return [];
   const comparativos = `Comparativos: ${p.comparativos.length ? p.comparativos.map((c) => nomesCmp[c] || c).join(", ") : "nenhum"}`;
   const ativos = (a) => a.map((x) => p.modo === "valor" || x.valor != null && x.peso == null
-    ? `${x.ticker} R$ ${fmtNum(x.valor)}` : `${x.ticker} ${fmtNum(x.peso, 2)}%`).join(", ");
+    ? `${x.ticker} R$ ${fmtNum(x.valor)}` : `${x.ticker} ${fmtNum(x.peso, 2)}%`)
+    .map((t, i) => (a[i].substituto ? `${t} (antes de existir: ${nomesCmp[a[i].substituto] || a[i].substituto})` : t)).join(", ");
   const aporte = (x) => (x.aporte ? `aporte de ${fmtReais(x.aporte)} ${nomesFreq[x.frequencia_aporte] || ""}` : "");
   if (p.tipo === "comparacao") {
     return [comparativos, "Carteiras:", ...p.carteiras.map((c) => `  - ${c.nome}: ${ativos(c.ativos)} (${[nomesRebal[c.rebalanceamento] || c.rebalanceamento,
@@ -613,7 +684,7 @@ function paraComparacao(nome, d) {
   return {
     nome, modo: d.modo, rebalanceamento: d.rebalanceamento, valor_inicial: d.valor_inicial ?? null,
     aporte: d.aporte ?? null, frequencia_aporte: d.frequencia_aporte || "M",
-    ativos: d.ativos.filter((a) => a.ticker).map((a) => ({ ticker: a.ticker, peso: a.peso ?? null, valor: a.valor ?? null })),
+    ativos: d.ativos.filter((a) => a.ticker).map((a) => ({ ticker: a.ticker, peso: a.peso ?? null, valor: a.valor ?? null, substituto: a.substituto || null })),
   };
 }
 
@@ -640,8 +711,8 @@ async function compararCarteiras() {
 async function rodar() {
   $("erro").textContent = "";
   const ativos = estado.ativos.filter((a) => a.ticker).map((a) => estado.modo === "peso"
-    ? { ticker: a.ticker, peso: parseFloat(a.peso) || 0 }
-    : { ticker: a.ticker, valor: parseFloat(a.valor) || 0 });
+    ? { ticker: a.ticker, peso: parseFloat(a.peso) || 0, substituto: a.substituto || null }
+    : { ticker: a.ticker, valor: parseFloat(a.valor) || 0, substituto: a.substituto || null });
   if (!ativos.length) { $("erro").textContent = "Inclua pelo menos um ativo."; return; }
   const vi = parseFloat($("valor-inicial").value);
   if (numOuNulo($("aporte").value) && estado.modo === "peso" && !(vi > 0)) {
@@ -816,6 +887,14 @@ function desenharGrafico() {
       text: "Drawdown: queda desde o último pico", font: { size: 12, color: texto },
     }],
   };
+  // trecho em que algum ativo ainda não existia e entrou o substituto
+  const emenda = (r.substitutos || []).map((s) => s.emenda).sort().at(-1);
+  if (emenda) {
+    layout.shapes = [{ type: "rect", xref: "x", yref: "paper", x0: r.periodo.inicio, x1: emenda, y0: 0, y1: 1, layer: "below", line: { width: 0 },
+      fillcolor: impressao === "pb" ? "#808080" : cssVar("--text-muted"), opacity: 0.1 }];
+    layout.annotations.push({ xref: "x", yref: "paper", x: emenda, y: 1, xanchor: "right", yanchor: "top", showarrow: false,
+      text: "com substituto ", font: { size: 11, color: texto } });
+  }
   if (impressao) {
     // folha A4 em pé com margens de 12 mm: ~690 px úteis
     Object.assign(layout, { width: 690, height: 560, autosize: false });
@@ -972,6 +1051,11 @@ async function iniciar() {
   });
   $("bt-comparar").addEventListener("click", compararCarteiras);
   $("bt-comentar").addEventListener("click", () => comentar(false));
+  $("sub-id").addEventListener("change", avaliarSubstituto);
+  $("sub-id").addEventListener("input", () => { $("sub-usar").disabled = true; });
+  $("sub-id").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); avaliarSubstituto(); } });
+  $("sub-usar").addEventListener("click", () => definirSubstituto(idSubstituto()));
+  $("sub-remover").addEventListener("click", () => definirSubstituto(null));
   $("imp-arquivo").addEventListener("change", (ev) => analisarArquivoImportacao(ev.target.files[0]));
   $("imp-coluna").addEventListener("change", mostrarAmostraImportacao);
   $("imp-confirmar").addEventListener("click", confirmarImportacao);

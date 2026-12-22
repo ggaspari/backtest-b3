@@ -245,6 +245,23 @@
     </section>
   </main>
 
+  <dialog id="dlg-substituto" class="dialogo">
+    <form method="dialog">
+      <h3>Estender o histórico de <span id="sub-ticker"></span></h3>
+      <p class="nota">Antes de o ativo existir, a simulação usa as variações de outro ativo ou índice parecido.
+        É uma aproximação: índices não têm taxa de administração, e o substituto pode se comportar de outro jeito.</p>
+      <label class="campo">Substituto <input type="text" id="sub-id" list="lista-substitutos" placeholder="IDIV, DIVO11…" autocomplete="off"></label>
+      <datalist id="lista-substitutos"></datalist>
+      <p id="sub-previa" role="status"></p>
+      <p id="sub-erro" class="erro" role="alert"></p>
+      <div class="acoes-dialogo">
+        <button type="button" id="sub-remover" class="leve perigo">Remover</button>
+        <button type="submit" value="cancel" formnovalidate class="leve">Cancelar</button>
+        <button type="button" id="sub-usar" class="primario" disabled>Usar</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="dlg-importar" class="dialogo">
     <form method="dialog" id="form-importar">
       <h3>Importar dados de preço</h3>
