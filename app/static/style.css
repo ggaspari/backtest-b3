@@ -221,7 +221,7 @@ button.leve:disabled { opacity: .4; cursor: default; }
   .linha-titulo { margin-bottom: 4px; }
   #grafico { height: auto !important; }
   h3, .sub-titulo { break-after: avoid; }
-  table, .avisos li, #grafico, .relatorio-parametros { break-inside: avoid; }
+  .bloco, table, .avisos li, #grafico, .relatorio-parametros { break-inside: avoid; page-break-inside: avoid; }
   .rolagem { overflow: visible; }
   .mensal { min-width: 0; }
   .mensal th, .mensal td { font-size: 9px; padding: 3px 1px; }

@@ -946,8 +946,8 @@ function desenharMensal() {
   $("tb-mensal").innerHTML = linhasMensalHTML(linhas);
   $("nota-mensal").textContent = r ? `O primeiro mês e o primeiro ano começam em ${fmtData(r.periodo.inicio)}; o último mês vai até ${fmtData(r.periodo.fim)}. Cor mais forte = mês mais distante de zero (satura em ±8% ao mês e ±30% ao ano).` : "";
   $("mensais-impressao").innerHTML = r && impressao ? seriesMensaisImpressao(r).map((s) => `
-    <h3>Retornos mensais - ${escapar(s.nome)}</h3>
-    <table class="mensal">${CAB_MENSAL}<tbody>${linhasMensalHTML(r.mensais[s.id])}</tbody></table>`).join("") : "";
+    <div class="bloco"><h3>Retornos mensais - ${escapar(s.nome)}</h3>
+    <table class="mensal">${CAB_MENSAL}<tbody>${linhasMensalHTML(r.mensais[s.id])}</tbody></table></div>`).join("") : "";
 }
 
 function desenharCorrelacao() {

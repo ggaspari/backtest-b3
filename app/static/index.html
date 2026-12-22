@@ -160,6 +160,8 @@
       <ul id="avisos" class="avisos"></ul>
       <div id="grafico"></div>
 
+      <!-- .bloco: título e conteúdo não se separam na impressão (o Safari ignora break-after: avoid) -->
+      <div class="bloco">
       <h3>Métricas</h3>
       <div class="rolagem">
         <table class="metricas">
@@ -180,8 +182,9 @@
       </div>
       <p class="nota">Sharpe = excesso de retorno sobre o CDI ÷ volatilidade, anualizados (252 pregões). Drawdown = queda desde o último pico; o máximo é a maior delas no período.
         Real = ao ano, descontada a inflação média do IPCA já publicado. Abaixo do pico = maior tempo entre um pico e a volta a ele<span id="nota-pico" hidden>; * ainda não tinha voltado ao pico no fim do período</span>.</p>
+      </div>
 
-      <div id="sec-comentario" class="comentario sem-comentario">
+      <div id="sec-comentario" class="bloco comentario sem-comentario">
         <div class="linha-titulo sub-titulo">
           <h3>Análise (gerada por IA)</h3>
           <button type="button" id="bt-comentar" class="leve">Comentar com IA</button>
@@ -191,7 +194,7 @@
           Claude (Anthropic) a partir dos números da simulação. Só números agregados são enviados.</p>
       </div>
 
-      <div id="sec-janelas">
+      <div id="sec-janelas" class="bloco">
         <div class="linha-titulo sub-titulo">
           <h3>Janelas móveis</h3>
           <div class="seg so-tela" id="seg-janelas" role="radiogroup" aria-label="Duração da janela"></div>
@@ -224,24 +227,30 @@
       <p class="nota" id="nota-mensal"></p>
       <p class="nota so-impressao-pb">Na impressão em preto e branco, as células com fundo cinza são meses (ou anos) negativos.</p>
 
+      <div class="bloco">
       <div class="linha-titulo sub-titulo">
         <h3 id="titulo-corr">Correlação entre ativos</h3>
         <label class="check"><input type="checkbox" id="corr-cmp"> incluir comparativos</label>
       </div>
       <div class="rolagem"><table class="corr" id="tab-corr"><thead id="th-corr"></thead><tbody id="tb-corr"></tbody></table></div>
       <p class="nota" id="nota-corr"></p>
+      </div>
 
+      <div class="bloco">
       <h3 class="so-comparacao">Composição</h3>
       <table class="pesos so-comparacao">
         <thead><tr><th>Carteira</th><th>Ativos e rebalanceamento</th></tr></thead>
         <tbody id="tb-composicao"></tbody>
       </table>
+      </div>
 
+      <div class="bloco">
       <h3 class="so-backtest">Alocação</h3>
       <table class="pesos so-backtest">
         <thead><tr><th>Ativo</th><th class="num">Inicial</th><th class="num">Final</th></tr></thead>
         <tbody id="tb-pesos"></tbody>
       </table>
+      </div>
     </section>
   </main>
 
