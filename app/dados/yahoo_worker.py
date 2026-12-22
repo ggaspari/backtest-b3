@@ -8,9 +8,9 @@ import sys
 from dados.yahoo import TickerSemDados, baixar_direto
 
 
-def main() -> int:
+def main(simbolo: str) -> int:
     try:
-        serie = baixar_direto(sys.argv[1])
+        serie = baixar_direto(simbolo)
     except TickerSemDados:
         return 3
     json.dump({"d": [d.strftime("%Y-%m-%d") for d in serie.index], "v": serie.tolist()}, sys.stdout)
@@ -18,4 +18,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1]))

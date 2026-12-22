@@ -1,0 +1,20 @@
+Backtest B3 - versão para Windows
+=================================
+
+1. Extraia o .zip inteiro para uma pasta (não abra o .exe de dentro do .zip).
+2. Abra BacktestB3.exe. Não precisa instalar nada nem ter Docker.
+
+"O Windows protegeu o computador": o programa não tem assinatura digital, então o SmartScreen
+avisa na primeira vez. Se você baixou da página oficial do projeto
+(https://github.com/ggaspari/backtest-b3), clique em "Mais informações" e "Executar assim mesmo".
+
+Seus dados (carteiras salvas, preços em cache e arquivos importados) ficam em
+%LOCALAPPDATA%\BacktestB3. Para atualizar, troque a pasta do programa; os dados continuam lá.
+O app só atende este computador. A internet é usada para baixar cotações e índices.
+
+Se a janela não abrir, veja o arquivo registro.log na pasta de dados.
+
+Comentário por IA (opcional): defina a variável de ambiente ANTHROPIC_API_KEY, ou
+CLAUDE_CODE_OAUTH_TOKEN com o Claude Code instalado, e abra o app de novo.
+
+Cálculos apenas simulados. Não são recomendação de investimento.

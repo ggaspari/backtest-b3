@@ -40,15 +40,22 @@ def simbolo_yahoo(ticker: str) -> str:
     return f"{t}.SA"
 
 
+def _comando_worker(simbolo: str) -> list[str]:
+    if getattr(sys, "frozen", False):  # executável do Windows: não há python; ele mesmo faz o papel do worker
+        return [sys.executable, "--yahoo-worker", simbolo]
+    return [sys.executable, "-m", "dados.yahoo_worker", simbolo]
+
+
 def baixar(simbolo: str) -> pd.Series:
     with _simultaneos:
         try:
             r = subprocess.run(
-                [sys.executable, "-m", "dados.yahoo_worker", simbolo],
+                _comando_worker(simbolo),
                 cwd=Path(__file__).resolve().parents[1],
                 capture_output=True,
                 text=True,
                 timeout=TEMPO_LIMITE,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),  # Windows: sem piscar um console
             )
         except subprocess.TimeoutExpired as exc:
             log.warning("Yahoo não respondeu em %ss para %s", TEMPO_LIMITE, simbolo)

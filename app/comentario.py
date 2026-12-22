@@ -176,12 +176,13 @@ def _pelo_claude_code(resumo_json: str) -> tuple[str, str]:
     trabalho.mkdir(parents=True, exist_ok=True)
     ambiente = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
     ambiente.update(HOME=str(casa), DISABLE_AUTOUPDATER="1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1")
-    comando = ["claude", "-p", "--model", MODELO_CLAUDE_CODE, "--system-prompt", SISTEMA,
+    comando = [shutil.which("claude") or "claude", "-p", "--model", MODELO_CLAUDE_CODE, "--system-prompt", SISTEMA,
                "--tools", "", "--strict-mcp-config", "--output-format", "json"]
     entrada = f"<resumo>\n{resumo_json}\n</resumo>\n\nComente este resultado."
     try:
         r = subprocess.run(comando, input=entrada, capture_output=True, text=True, timeout=TEMPO_CLAUDE_CODE,
-                           env=ambiente, cwd=trabalho)
+                           env=ambiente, cwd=trabalho, encoding="utf-8",
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except subprocess.TimeoutExpired as exc:
         raise ErroAPI(504, "O Claude Code não respondeu a tempo; tente de novo.") from exc
     try:
