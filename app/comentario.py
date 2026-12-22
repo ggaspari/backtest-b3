@@ -39,10 +39,14 @@ presentes, usando o CDI como referência de investimento sem risco quando ele es
 - diversificação ou concentração, e o que a correlação entre os ativos (ou entre as carteiras) indica;
 - o que as janelas móveis dizem sobre a dependência da data de entrada (pior janela, em quantas venceu o CDI), \
 lembrando que janelas vizinhas se sobrepõem e não são experiências independentes;
-- o retorno real (acima do IPCA) e o maior tempo abaixo do pico, quando ajudarem a entender o resultado;
+- o retorno real (acima do IPCA) e o maior tempo abaixo do pico, quando ajudarem a entender o resultado \
+(o maior tempo abaixo do pico pode ser de outra queda que não o drawdown máximo: só os ligue se as datas mostrarem \
+que a data do fundo cai dentro desse intervalo);
 - o efeito do rebalanceamento e dos aportes, quando houver;
 - quanto o resultado depende do período analisado (anos excepcionais, crises incluídas ou não) e os \
 avisos de dados suspeitos, quando houver.
+Se um aviso disser que um substituto foi usado antes de um ativo existir, diga que esse trecho é uma \
+aproximação.
 Numa comparação de carteiras, compare as carteiras entre si em vez de analisar cada uma isoladamente.
 
 Baseie-se só nos números do resumo; não invente dados nem cite fatos de mercado que não estejam nele. \

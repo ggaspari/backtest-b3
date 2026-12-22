@@ -86,6 +86,19 @@ def correlacao(series: dict[str, pd.Series], minimo: int = 60) -> dict:
     }
 
 
+def aderencia(serie: pd.Series, outra: pd.Series, minimo: int = 60) -> dict | None:
+    """Quanto `outra` acompanhou `serie` no período em comum: correlação dos retornos diários e
+    diferença de retorno ao ano (positiva = `serie` rendeu mais)."""
+    df = pd.concat([serie, outra], axis=1, join="inner").dropna()
+    if len(df) <= minimo:
+        return None
+    anos = (df.index[-1] - df.index[0]).days / 365.25
+    aa = (df.iloc[-1] / df.iloc[0]) ** (1 / anos) - 1
+    rets = df.pct_change().iloc[1:]
+    return {"correlacao": _limpo(rets.iloc[:, 0].corr(rets.iloc[:, 1])),
+            "diferenca_ao_ano": float(aa.iloc[0] - aa.iloc[1]), "anos": round(anos, 1)}
+
+
 def tir(entradas: list[tuple[pd.Timestamp, float]], data_final: pd.Timestamp, valor_final: float) -> float | None:
     """Taxa interna de retorno anual (como a XIRR do Excel).
 

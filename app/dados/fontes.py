@@ -6,6 +6,8 @@ import time
 
 import pandas as pd
 
+import motor
+
 from . import b3, bcb, cache, importacao, yahoo
 from .yahoo import TickerSemDados
 
@@ -75,9 +77,6 @@ def preco(ticker: str) -> pd.Series:
         raise
 
 
-DISTANCIA_EMENDA = 10  # dias, no máximo, entre a ponta do arquivo e a data usada na emenda
-
-
 def _completar_com_yahoo(t: str, importada: pd.Series) -> pd.Series:
     """Antes do início e depois do fim do arquivo importado, usa as variações do Yahoo.
 
@@ -88,16 +87,12 @@ def _completar_com_yahoo(t: str, importada: pd.Series) -> pd.Series:
     except Exception:
         return importada
     comuns = importada.index.intersection(yh.index)
-    if comuns.empty:
-        return importada
-    ini, fim = importada.index[0], importada.index[-1]
-    folga = pd.Timedelta(days=DISTANCIA_EMENDA)
-    partes = [importada]
-    if comuns[0] - ini <= folga:
-        partes.insert(0, yh[yh.index < ini] / yh[comuns[0]] * importada[comuns[0]])
-    if fim - comuns[-1] <= folga:
-        partes.append(yh[yh.index > fim] / yh[comuns[-1]] * importada[comuns[-1]])
-    return pd.concat([p for p in partes if not p.empty])
+    completa = motor.emendar_antes(importada, yh)
+    fim = importada.index[-1]
+    if comuns.empty or (fim - comuns[-1]).days > motor.DISTANCIA_EMENDA:
+        return completa
+    depois = yh[yh.index > fim] / yh[comuns[-1]] * importada[comuns[-1]]
+    return pd.concat([completa, depois]) if len(depois) else completa
 
 
 def _chave_cache(chave: str) -> str:

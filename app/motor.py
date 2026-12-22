@@ -49,6 +49,20 @@ def alinhar(series: dict[str, pd.Series], inicio, fim) -> pd.DataFrame:
     return df
 
 
+DISTANCIA_EMENDA = 10  # dias, no máximo, entre a ponta de uma série e a data usada na emenda
+
+
+def emendar_antes(serie: pd.Series, outra: pd.Series) -> pd.Series:
+    """Prolonga `serie` para trás com as variações de `outra`, encadeadas na primeira data que as
+    duas têm. Sem data em comum perto do início (ou se `outra` não começa antes), devolve `serie`."""
+    ini = serie.index[0]
+    comuns = serie.index.intersection(outra.index)
+    if comuns.empty or (comuns[0] - ini).days > DISTANCIA_EMENDA:
+        return serie
+    antes = outra[outra.index < ini] / outra[comuns[0]] * serie[comuns[0]]
+    return pd.concat([antes, serie]) if len(antes) else serie
+
+
 def ancorar_fim_de_mes(indice: pd.Series, pregoes: pd.DatetimeIndex) -> pd.Series:
     """Traz cada ponto de fim de mês (IPCA) para o último pregão daquele mês.
 

@@ -22,6 +22,7 @@ class AtivoSalvo(BaseModel):
     ticker: str = Field(min_length=1, max_length=20)
     peso: float | None = None
     valor: float | None = None
+    substituto: str | None = Field(default=None, max_length=20)  # usado antes de o ativo existir
 
 
 class DadosCarteira(BaseModel):
