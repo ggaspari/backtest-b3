@@ -134,3 +134,15 @@ def test_data_invalida_e_422():
     cli = TestClient(server.app, raise_server_exceptions=False)
     r = cli.post("/api/backtest", json={"ativos": [{"ticker": "X", "peso": 100}], "inicio": "abc"})
     assert r.status_code == 422
+
+
+@pytest.mark.parametrize("fim_dados, fim_pedido, avisa", [
+    ("2026-12-17", None, True), ("2026-12-18", None, False), ("2026-12-17", "2026-12-10", False), ("2026-11-20", None, False)])
+def test_avisa_quando_a_fonte_esta_atrasada(monkeypatch, fim_dados, fim_pedido, avisa):
+    _em(monkeypatch, 2026, 12, 22, 14, 5)  # último fechamento: segunda, 21/12
+    idx = pd.bdate_range("2025-01-02", fim_dados)
+    s = pd.Series(np.linspace(10, 12, len(idx)), index=idx)
+    monkeypatch.setattr(fontes, "preco", lambda t: s)
+    monkeypatch.setattr(fontes, "comparativo", lambda c: (s, c, False, None))
+    d = TestClient(server.app).post("/api/backtest", json={"ativos": [{"ticker": "X", "peso": 100}], "fim": fim_pedido}).json()
+    assert any("ainda não tem cotação mais recente" in a for a in d["avisos"]) is avisa

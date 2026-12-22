@@ -518,6 +518,9 @@ function prepararImpressao(modo) {
   raiz.classList.add("imprimindo");
   raiz.classList.toggle("imprimindo-pb", modo === "pb");
   preencherCabecalhoRelatorio();
+  // começa o gráfico do zero: o Plotly reaproveitava a margem calculada para a tela do celular
+  // e a legenda saía em cima dos anos do eixo na primeira impressão
+  window.Plotly?.purge("grafico");
   mostrarResultado(ultimoResultado, false);
 }
 
@@ -525,6 +528,7 @@ function restaurarDepoisDeImprimir() {
   if (!impressao) return;
   impressao = null;
   document.querySelector(".viz-root").classList.remove("imprimindo", "imprimindo-pb");
+  window.Plotly?.purge("grafico");
   if (ultimoResultado) mostrarResultado(ultimoResultado, false);
 }
 

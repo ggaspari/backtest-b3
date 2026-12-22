@@ -22,7 +22,7 @@ import comentario
 import metricas
 import motor
 import qualidade
-from dados import fontes, importacao
+from dados import cache, fontes, importacao
 from dados.yahoo import FalhaYahoo, TickerSemDados
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -351,6 +351,15 @@ def _avisos_de_dados(series: dict[str, pd.Series], inicio, fim, avisos: list[str
                 avisos.append(texto)
 
 
+def _aviso_de_atraso(pedido, jan: motor.Janela, avisos: list[str]) -> None:
+    """Avisa quando a simulação para antes do último pregão porque falta cotação recente na fonte."""
+    fechamento = pd.Timestamp(cache.ultimo_fechamento().date())
+    if (pedido.fim and pd.Timestamp(pedido.fim) < jan.fim) or (fechamento - jan.fim).days > DIAS_DEFASAGEM:
+        return  # fim escolhido pelo usuário, ou ativo parado há muito tempo (já tem aviso próprio)
+    if len(pd.bdate_range(jan.fim, fechamento)) - 1 >= 2:
+        avisos.append(f"A simulação vai até {_br(jan.fim)}: a fonte ainda não tem cotação mais recente de {jan.limitante_fim}.")
+
+
 def _alinhar(series: dict[str, pd.Series], inicio, fim) -> pd.DataFrame:
     try:
         return motor.alinhar(series, inicio, fim)
@@ -433,6 +442,7 @@ def backtest(pedido: PedidoBacktest):
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     inicio, fim = _ajustar_periodo(pedido, jan, avisos)
+    _aviso_de_atraso(pedido, jan, avisos)
     substituidos = _avisos_de_substitutos(emendas, inicio, avisos)
     _avisos_de_dados(originais, inicio, fim, avisos, list(series.items()))
     precos = _alinhar(series, inicio, fim)
@@ -579,6 +589,7 @@ def comparar(pedido: PedidoComparacao):
     if comum.inicio >= comum.fim:
         raise HTTPException(422, "As carteiras não têm período em comum")
     inicio, fim = _ajustar_periodo(pedido, comum, avisos)
+    _aviso_de_atraso(pedido, comum, avisos)
     if not pedido.inicio and any(j.inicio < comum.inicio for j in janelas):
         avisos.append(f"Janela comum a todas as carteiras começa em {_br(comum.inicio)}, "
                       f"limitada por {comum.limitante_inicio}.")
