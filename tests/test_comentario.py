@@ -1,5 +1,6 @@
 from types import SimpleNamespace
 
+import sys
 import anthropic
 import httpx2
 import pytest
@@ -10,6 +11,9 @@ import server
 from dados import cache
 
 RESUMO = {"tipo": "backtest", "metricas": [{"nome": "Carteira", "retorno_total": 112.6}]}
+
+# o `claude` falso destes testes é um script de shell
+sem_shell = pytest.mark.skipif(sys.platform == "win32", reason="precisa de shell")
 
 
 class ClienteFalso:
@@ -131,6 +135,7 @@ def assinatura(tmp_path, monkeypatch):
     return tmp_path, TestClient(server.app)
 
 
+@sem_shell
 def test_assinatura_tem_prioridade_e_roda_claude_code(assinatura):
     tmp, cli = assinatura
     assert comentario.via() == "claude-code"
@@ -149,6 +154,7 @@ def test_assinatura_tem_prioridade_e_roda_claude_code(assinatura):
     assert cli.post("/api/comentario", json={"resumo": RESUMO}).json()["em_cache"] is True
 
 
+@sem_shell
 @pytest.mark.parametrize("modo,status,trecho", [("limite", 429, "Limite"), ("auth", 502, "setup-token"), ("lixo", 502, "falhou")])
 def test_assinatura_erros(assinatura, monkeypatch, modo, status, trecho):
     _, cli = assinatura

@@ -262,8 +262,8 @@ def test_comparacao_tem_janelas_moveis(cliente):
 def test_pagina_nao_depende_de_cdn(cliente):
     import re
     estaticos = Path(server.__file__).parent / "static"
-    html = (estaticos / "index.html").read_text()
-    pdf = (estaticos / "pdf.js").read_text()
+    html = (estaticos / "index.html").read_text(encoding="utf-8")
+    pdf = (estaticos / "pdf.js").read_text(encoding="utf-8")
     urls = re.findall(r'<(?:script|link)[^>]+(?:src|href)="([^"]+)"', html) + re.findall(r'"(vendor/[^"]+)"', pdf)
     assert len(urls) >= 8 and not [u for u in urls if u.startswith(("http", "//"))]
     assert all(cliente.get(f"/{u}").status_code == 200 for u in urls)
