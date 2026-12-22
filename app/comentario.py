@@ -37,6 +37,7 @@ do que a simulação mostra, por exemplo:
 - retorno e risco (volatilidade, drawdown máximo e quando ele ocorreu) em relação aos comparativos \
 presentes, usando o CDI como referência de investimento sem risco quando ele estiver no resumo;
 - diversificação ou concentração, e o que a correlação entre os ativos (ou entre as carteiras) indica;
+- quais ativos mais trouxeram retorno e quais pesam no risco mais do que no dinheiro (parte_do_risco_pct contra o peso médio);
 - o que as janelas móveis dizem sobre a dependência da data de entrada (pior janela, em quantas venceu o CDI), \
 lembrando que janelas vizinhas se sobrepõem e não são experiências independentes;
 - o retorno real (acima do IPCA) e o maior tempo abaixo do pico, quando ajudarem a entender o resultado \

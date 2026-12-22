@@ -168,6 +168,11 @@ button.leve:disabled { opacity: .4; cursor: default; }
   .janelas th:last-child, .janelas td:last-child { display: none; }
 }
 #grafico-janelas { width: 100%; height: 300px; }
+.contribuicao td.num { white-space: nowrap; }
+@media screen { .contribuicao td.num { font-size: .9rem; } }
+@media print { #frase-contribuicao { font-size: 10px !important; } }
+.contribuicao tfoot td { font-weight: 600; border-bottom: 0; }
+#frase-contribuicao { margin: 4px 0 8px; font-size: .9rem; }
 #sub-id { text-transform: uppercase; }
 #frase-janelas { margin: 4px 0 8px; font-size: .9rem; }
 .sem-janelas .rolagem, .sem-janelas #grafico-janelas { display: none; }

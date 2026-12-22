@@ -99,6 +99,23 @@ def aderencia(serie: pd.Series, outra: pd.Series, minimo: int = 60) -> dict | No
             "diferenca_ao_ano": float(aa.iloc[0] - aa.iloc[1]), "anos": round(anos, 1)}
 
 
+def contribuicoes(ganhos: pd.DataFrame, patrimonio: pd.Series, cotas: pd.Series) -> dict[str, dict]:
+    """Quanto cada ativo trouxe de retorno e de risco para a carteira.
+
+    - `retorno`: parte do retorno total por cotas; a soma dos ativos é o retorno total da carteira.
+    - `ganho`: em R$, inclusive sobre os aportes; a soma é o lucro.
+    - `risco`: covariância do ativo com a carteira ÷ variância da carteira; soma 1. Negativa quando
+      o ativo costuma compensar os demais. None se a carteira não varia.
+    """
+    diarios = ganhos.iloc[1:].div(patrimonio.shift(1).iloc[1:], axis=0)  # soma por dia = retorno do dia
+    retorno = diarios.mul(cotas.shift(1).iloc[1:], axis=0).sum() / cotas.iloc[0]
+    total = diarios.sum(axis=1)
+    var = float(total.var()) if len(total) > 1 else 0.0
+    return {t: {"retorno": float(retorno[t]), "ganho": float(ganhos[t].sum()),
+                "risco": float(diarios[t].cov(total) / var) if var > 1e-14 else None}
+            for t in ganhos.columns}
+
+
 def tir(entradas: list[tuple[pd.Timestamp, float]], data_final: pd.Timestamp, valor_final: float) -> float | None:
     """Taxa interna de retorno anual (como a XIRR do Excel).
 

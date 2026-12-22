@@ -245,11 +245,18 @@
       </div>
 
       <div class="bloco">
-      <h3 class="so-backtest">Alocação</h3>
-      <table class="pesos so-backtest">
-        <thead><tr><th>Ativo</th><th class="num">Inicial</th><th class="num">Final</th></tr></thead>
+      <h3 class="so-backtest">Alocação e contribuição</h3>
+      <p id="frase-contribuicao" class="so-backtest"></p>
+      <div class="rolagem so-backtest"><table class="pesos contribuicao">
+        <thead><tr><th>Ativo</th><th class="num">Peso médio</th><th class="num">Parte do risco</th>
+          <th class="num">Contribuição</th><th class="num col-reais">Ganho</th>
+          <th class="num">Retorno do ativo</th><th class="num">Volatilidade a.a.</th>
+          <th class="num">Peso inicial</th><th class="num">Peso final</th></tr></thead>
         <tbody id="tb-pesos"></tbody>
-      </table>
+        <tfoot id="tf-pesos"></tfoot>
+      </table></div>
+      <p class="nota so-backtest">Contribuição = quanto do retorno total da carteira veio do ativo, já com o peso e o rebalanceamento (em pontos percentuais).
+        Parte do risco = fatia da variação diária da carteira que vem do ativo; negativa quando ele costuma compensar os outros.</p>
       </div>
     </section>
   </main>
