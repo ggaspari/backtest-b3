@@ -205,11 +205,14 @@ Cuidados:
 
 ## Comentário por IA
 
-O botão **"Comentar com IA"** é opcional e só aparece ativo quando o servidor tem uma destas variáveis:
+O botão **"Comentar com IA"** é opcional e usa a **sua própria conta** da Anthropic: o programa
+[`claude`](https://code.claude.com) (Claude Code, original e sem modificações) com a sua assinatura, ou a sua
+chave de API. Sem nenhuma das duas, fica desligado e o resto do app funciona igual. Ele liga quando o servidor tem
+uma destas variáveis:
 
 | Variável | Como funciona | Custo |
 |---|---|---|
-| `CLAUDE_CODE_OAUTH_TOKEN` | o servidor roda o próprio [Claude Code](https://code.claude.com) (`claude -p`, sem ferramentas) com a sua assinatura do Claude, como o Quad Board | entra no limite da assinatura |
+| `CLAUDE_CODE_OAUTH_TOKEN` | o servidor roda o próprio [Claude Code](https://code.claude.com) (`claude -p`, sem ferramentas) com a sua assinatura do Claude | entra no limite da assinatura |
 | `ANTHROPIC_API_KEY` | chama a API da Anthropic pelo SDK oficial | cobrado por uso (bem menos de US$ 0,01 por comentário) |
 
 Se as duas existirem, a assinatura tem prioridade. Para gerar o token, rode `claude setup-token` num
@@ -221,8 +224,12 @@ limite de gasto mensal.
   não coloque nenhum dos dois em arquivos do repositório. O navegador nunca os recebe. O token da
   assinatura é usado só pelo Claude Code, nunca direto na API.
 - **O que é enviado:** só números agregados do resultado (composição, período, parâmetros, métricas,
-  retornos anuais, correlação e avisos), nada de séries diárias nem dados pessoais. O envio segue a
-  política de dados da API da Anthropic.
+  retornos anuais, correlação e avisos), nada de séries diárias nem dados pessoais. Valem os termos da
+  conta usada: os da assinatura ou os da API.
+- **Cada instalação usa a credencial de quem a instalou.** O projeto não oferece login, não fornece nem
+  intermedeia acesso ao Claude. Use a assinatura só para o seu uso pessoal; para atender outras pessoas, use uma
+  chave de API. Veja os [termos do Claude Code](https://code.claude.com/docs/en/legal-and-compliance).
+- **Sem vínculo com a Anthropic:** este é um projeto independente, não oficial nem endossado por ela.
 - **Cache:** o mesmo resultado reaproveita o comentário salvo (sem novo uso da assinatura nem custo);
   "gerar de novo" força uma nova geração.
 - **Conteúdo:** dois ou três parágrafos sobre pontos fortes e fracos; o modelo é instruído a não fazer
