@@ -328,3 +328,9 @@ O cache e as carteiras salvas ficam em `/DATA/AppData/backtest-b3/data`. Para ba
   `GET /api/importados` lista e `DELETE /api/importados/{ticker}` remove.
 - `GET /api/carteiras/exportar` e `POST /api/carteiras/importar`: backup em JSON. Na importação,
   um nome repetido ganha o sufixo " (2)" em vez de sobrescrever.
+
+## Licença
+
+[MIT](LICENSE). A licença cobre o código deste projeto. As bibliotecas em `app/static/vendor` têm as próprias
+licenças (também MIT, em `LICENCAS.txt`), e o Claude Code, usado no comentário por IA, segue os termos da Anthropic.
+Os dados de mercado pertencem às respectivas fontes.
