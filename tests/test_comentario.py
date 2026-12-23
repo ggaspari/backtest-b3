@@ -41,6 +41,7 @@ def ambiente(tmp_path, monkeypatch):
     monkeypatch.setattr(cache, "_pasta", tmp_path)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "teste")
     monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
+    monkeypatch.setattr(comentario, "_programa", lambda: None)  # não usa o login de quem roda os testes
     falso = ClienteFalso(_resposta())
     monkeypatch.setattr(comentario, "_obter_cliente", lambda: falso)
     return falso, TestClient(server.app)
@@ -50,6 +51,7 @@ def test_sem_chave_fica_desligado(monkeypatch, tmp_path):
     monkeypatch.setattr(cache, "_pasta", tmp_path)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
+    monkeypatch.setattr(comentario, "_programa", lambda: None)  # não usa o login de quem roda os testes
     cli = TestClient(server.app)
     assert cli.get("/api/opcoes").json()["comentario_ia"] is False
     r = cli.post("/api/comentario", json={"resumo": RESUMO})
@@ -101,6 +103,9 @@ def test_resumo_grande_demais(ambiente):
 # ------------------------------------------------------------------ assinatura via Claude Code
 CLAUDE_FALSO = """#!/usr/bin/env python3
 import json, os, sys
+if sys.argv[1:3] == ["auth", "status"]:
+    entrou = os.path.exists(os.path.join(os.environ["HOME"], ".claude", ".credentials.json"))
+    print(json.dumps({"loggedIn": entrou})); sys.exit(0 if entrou else 1)
 entrada = sys.stdin.read()
 registro = {"argv": sys.argv[1:], "home": os.environ.get("HOME"), "tem_api_key": "ANTHROPIC_API_KEY" in os.environ,
             "token": os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"), "cwd": os.getcwd(), "entrada": entrada}
@@ -127,6 +132,7 @@ def assinatura(tmp_path, monkeypatch):
     exe.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_}:{__import__('os').environ['PATH']}")
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-teste")
+    monkeypatch.setattr(comentario, "_login", None)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "chave-que-nao-deve-ser-usada")
     monkeypatch.setenv("REGISTRO_CLAUDE", str(tmp_path / "registro.json"))
     (tmp_path / "dados").mkdir()
@@ -161,3 +167,33 @@ def test_assinatura_erros(assinatura, monkeypatch, modo, status, trecho):
     monkeypatch.setenv("MODO_CLAUDE", modo)
     r = cli.post("/api/comentario", json={"resumo": {"modo": modo}})
     assert r.status_code == status and trecho in r.json()["detail"]
+
+
+@sem_shell
+@pytest.mark.parametrize("token", [None, ""])
+def test_login_do_claude_code_dispensa_o_token(assinatura, monkeypatch, token):
+    tmp, cli = assinatura
+    monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN") if token is None else monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", token)
+    assert comentario.via() == "api"                         # sem login ainda: cai na chave
+    casa = tmp / "dados" / "claude-code"
+    (casa / ".claude").mkdir(parents=True)
+    (casa / ".claude" / ".credentials.json").touch()
+    assert comentario.via() == "api"                         # resposta anterior vale por alguns segundos
+    comentario.esquecer_login()
+    assert comentario.via() == "claude-code"
+    assert cli.post("/api/comentario", json={"resumo": RESUMO}).json()["texto"].startswith("Primeiro")
+    reg = __import__("json").loads((tmp / "registro.json").read_text())
+    assert reg["token"] is None and reg["home"] == str(casa) and "--safe-mode" in reg["argv"]
+    monkeypatch.setenv("MODO_CLAUDE", "auth")
+    r = cli.post("/api/comentario", json={"resumo": {"z": 1}})
+    assert r.status_code == 502 and "entre de novo" in r.json()["detail"]
+
+
+def test_status_do_login_que_falha_nao_derruba_o_app(monkeypatch, tmp_path):
+    monkeypatch.setattr(cache, "_pasta", tmp_path)
+    monkeypatch.setattr(comentario, "_login", None)
+    monkeypatch.setattr(comentario, "_programa", lambda: str(tmp_path / "nao-existe"))
+    monkeypatch.setattr(comentario, "_pode_ter_login", lambda: True)
+    monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    assert comentario.via() is None

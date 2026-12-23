@@ -14,7 +14,9 @@ O app só atende este computador. A internet é usada para baixar cotações e �
 
 Se a janela não abrir, veja o arquivo registro.log na pasta de dados.
 
-Comentário por IA (opcional): defina a variável de ambiente ANTHROPIC_API_KEY, ou
-CLAUDE_CODE_OAUTH_TOKEN com o Claude Code instalado, e abra o app de novo.
+Comentário por IA (opcional), com a sua conta: instale o Claude Code
+(https://code.claude.com/docs/en/setup), rode "claude auth login" no PowerShell e recarregue o app.
+Se você já usa o Claude Code neste computador, não precisa fazer nada. Quem prefere a API pode
+definir a variável de ambiente ANTHROPIC_API_KEY.
 
 Cálculos apenas simulados. Não são recomendação de investimento.

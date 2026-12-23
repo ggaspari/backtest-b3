@@ -45,7 +45,7 @@ Backtest de carteiras de ações, FIIs e ETFs da B3, com interface web.
   retornos mensais aparecem para cada carteira (na comparação, uma tabela por carteira).
 - **Comentário por IA (opcional)**: o botão "Comentar com IA" pede ao Claude Haiku 5.5 dois ou três
   parágrafos sobre pontos fortes e fracos do resultado (ou da comparação de carteiras), que entram também
-  no PDF, na impressão e no CSV. Funciona com a sua assinatura do Claude (token do `claude setup-token`)
+  no PDF, na impressão e no CSV. Funciona com a sua assinatura do Claude (login no Claude Code)
   ou com uma chave da API da Anthropic (veja [Comentário por IA](#comentário-por-ia)).
 - **Aviso de dados suspeitos** quando a série de um ativo parece ter defeito
   (veja [Qualidade dos dados](#qualidade-dos-dados)).
@@ -207,15 +207,25 @@ Cuidados:
 
 O botão **"Comentar com IA"** é opcional e usa a **sua própria conta** da Anthropic: o programa
 [`claude`](https://code.claude.com) (Claude Code, original e sem modificações) com a sua assinatura, ou a sua
-chave de API. Sem nenhuma das duas, fica desligado e o resto do app funciona igual. Ele liga quando o servidor tem
-uma destas variáveis:
+chave de API. Sem nenhuma das duas, fica desligado e o resto do app funciona igual.
+
+**Com a assinatura**, faça o login uma vez no próprio Claude Code e recarregue a página:
+
+- **Docker/CasaOS:** no terminal do container (no CasaOS, pelo menu do app; ou `docker exec -it backtest-b3
+  entrar-claude`), rode `entrar-claude`, abra o endereço mostrado, autorize e, se a página der um código, cole no
+  terminal. O login fica na pasta de dados e sobrevive às atualizações. `entrar-claude status` confere e
+  `entrar-claude sair` desfaz.
+- **Windows:** instale o [Claude Code](https://code.claude.com/docs/en/setup) e rode `claude auth login`. Se você já o
+  usa nesse computador, não precisa fazer nada.
+
+**Sem terminal**, use uma destas variáveis no servidor:
 
 | Variável | Como funciona | Custo |
 |---|---|---|
 | `CLAUDE_CODE_OAUTH_TOKEN` | o servidor roda o próprio [Claude Code](https://code.claude.com) (`claude -p`, sem ferramentas) com a sua assinatura do Claude | entra no limite da assinatura |
 | `ANTHROPIC_API_KEY` | chama a API da Anthropic pelo SDK oficial | cobrado por uso (bem menos de US$ 0,01 por comentário) |
 
-Se as duas existirem, a assinatura tem prioridade. Para gerar o token, rode `claude setup-token` num
+A assinatura (login ou token) tem prioridade sobre a chave de API, e o token sobre o login. Para gerar o token, rode `claude setup-token` num
 computador com o Claude Code instalado, faça o login e copie o token (começa com `sk-ant-oat01-`). A chave
 da API se cria em [platform.claude.com](https://platform.claude.com), onde também dá para definir um
 limite de gasto mensal.
@@ -328,7 +338,7 @@ O cache e as carteiras salvas ficam em `/DATA/AppData/backtest-b3/data`. Para ba
   `GET`/`PUT`/`DELETE /api/carteiras/{id}`: carteiras salvas (veja `DadosCarteira` em
   `app/carteiras.py`).
 - `POST /api/comentario` `{"resumo": {...}, "refazer": false}`: comentário por IA sobre um resumo
-  numérico do resultado (503 se nem `CLAUDE_CODE_OAUTH_TOKEN` nem `ANTHROPIC_API_KEY` estiverem configurados).
+  numérico do resultado (503 se não houver login no Claude Code, `CLAUDE_CODE_OAUTH_TOKEN` nem `ANTHROPIC_API_KEY`).
 - `POST /api/importacao/analisar?nome=arquivo.xlsx` (corpo: o arquivo, bruto): analisa um CSV/XLSX e
   devolve um `token`, a coluna de datas e as colunas numéricas com a sugerida; depois
   `POST /api/importacao/confirmar` `{"token": "...", "ticker": "B5P211", "coluna": 4}` salva a série.

@@ -1,0 +1,25 @@
+#!/bin/sh
+# Login da assinatura no Claude Code, para o comentário por IA. Rode no terminal do container:
+#   entrar-claude          entra (mostra um endereço para abrir no navegador)
+#   entrar-claude status   mostra se há login
+#   entrar-claude sair     sai da conta
+# Quem conduz o login é o próprio Claude Code; a credencial fica na pasta de dados.
+set -e
+casa="${DATA_DIR:-/data}/claude-code"
+uid="${PUID:-1000}"; gid="${PGID:-1000}"
+case "${1:-entrar}" in
+  entrar) acao=login ;;
+  status) acao=status ;;
+  sair) acao=logout ;;
+  *) echo "uso: entrar-claude [status|sair]" >&2; exit 2 ;;
+esac
+mkdir -p "$casa"
+# o servidor roda como PUID:PGID: o login precisa pertencer ao mesmo usuário
+if [ "$(id -u)" = 0 ]; then
+  chown "$uid:$gid" "$casa"
+  set -- setpriv --reuid "$uid" --regid "$gid" --clear-groups
+else
+  set --
+fi
+cd "$casa"
+exec "$@" env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY HOME="$casa" claude auth "$acao"

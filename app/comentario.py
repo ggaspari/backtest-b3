@@ -1,7 +1,8 @@
 """Comentário em texto sobre o resultado, gerado pelo Claude Haiku (sob demanda).
 
 Dois caminhos, ambos configurados só no servidor:
-- CLAUDE_CODE_OAUTH_TOKEN (do `claude setup-token`): roda o próprio Claude Code
+- assinatura, com o login feito no próprio Claude Code (`claude auth login`; no Docker, `entrar-claude`)
+  ou com CLAUDE_CODE_OAUTH_TOKEN (do `claude setup-token`): roda o próprio Claude Code
   (`claude -p`) no container, como o Quad Board; o uso entra no limite da assinatura.
 - ANTHROPIC_API_KEY: chama a API pelo SDK oficial, cobrada por uso.
 Se os dois existirem, a assinatura tem prioridade. Sem nenhum, o recurso fica
@@ -16,8 +17,10 @@ import os
 import shutil
 import sqlite3
 import subprocess
+import sys
 import threading
 import time
+from pathlib import Path
 
 from dados.cache import pasta_dados
 
@@ -73,9 +76,73 @@ class ErroAPI(Exception):
         self.status = status
 
 
+# ---------------------------------------------------------------- Claude Code instalado e com login?
+VALIDADE_LOGIN = {True: 600, False: 15}  # segundos: sem login, consulta de novo logo, para notar quem acabou de entrar
+_login: tuple[float, bool] | None = None
+_lock_login = threading.Lock()
+
+
+def _programa() -> str | None:
+    achado = shutil.which("claude")
+    if achado or sys.platform != "win32":
+        return achado
+    # instalado depois de o Windows abrir a sessão: a pasta ainda não está no PATH do app
+    padrao = Path.home() / ".local" / "bin" / "claude.exe"
+    return str(padrao) if padrao.exists() else None
+
+
+def _token() -> str:
+    return os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "").strip()
+
+
+def _ambiente() -> dict[str, str]:
+    """Ambiente do Claude Code. No Windows vale o login que a pessoa já tem na conta dela; no
+    servidor, uma HOME dentro da pasta de dados, para o login sobreviver às atualizações."""
+    amb = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
+    if not _token():
+        amb.pop("CLAUDE_CODE_OAUTH_TOKEN", None)  # vazia no compose: não pode esconder o login
+    if sys.platform != "win32":
+        amb["HOME"] = str(pasta_dados() / "claude-code")
+    amb.update(DISABLE_AUTOUPDATER="1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1")
+    return amb
+
+
+def _pode_ter_login() -> bool:
+    """Só vê se o arquivo de login existe (sem abrir): evita ~1 s por página para quem não usa a IA."""
+    if sys.platform == "darwin":
+        return True  # no Mac o login fica no Keychain
+    amb = _ambiente()
+    pasta = amb.get("CLAUDE_CONFIG_DIR") or Path(amb["HOME"] if sys.platform != "win32" else Path.home()) / ".claude"
+    return (Path(pasta) / ".credentials.json").exists()
+
+
+def _tem_login() -> bool:
+    """Pergunta ao próprio Claude Code (`claude auth status`); o app nunca lê a credencial."""
+    global _login
+    with _lock_login:
+        if _login and time.time() - _login[0] < VALIDADE_LOGIN[_login[1]]:
+            return _login[1]
+        programa, entrou = _programa(), False
+        if programa and _pode_ter_login():
+            try:
+                r = subprocess.run([programa, "auth", "status", "--json"], capture_output=True, text=True, timeout=20,
+                                   env=_ambiente(), encoding="utf-8", stdin=subprocess.DEVNULL,
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                entrou = json.loads(r.stdout).get("loggedIn") is True
+            except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
+                entrou = False
+        _login = (time.time(), entrou)
+        return entrou
+
+
+def esquecer_login() -> None:
+    global _login
+    _login = None
+
+
 def via() -> str | None:
     """Caminho em uso: "claude-code" (assinatura), "api" (chave) ou None (desligado)."""
-    if os.environ.get("CLAUDE_CODE_OAUTH_TOKEN", "").strip() and shutil.which("claude"):
+    if _programa() and (_token() or _tem_login()):
         return "claude-code"
     if os.environ.get("ANTHROPIC_API_KEY", "").strip():
         return "api"
@@ -111,8 +178,8 @@ def _chave(resumo_json: str) -> str:
 def gerar(resumo: dict, refazer: bool = False) -> dict:
     """Devolve {"texto", "modelo", "em_cache"}."""
     if not disponivel():
-        raise ComentarioIndisponivel("Comentário por IA desligado: configure CLAUDE_CODE_OAUTH_TOKEN "
-                                     "(assinatura, pelo `claude setup-token`) ou ANTHROPIC_API_KEY no servidor.")
+        raise ComentarioIndisponivel("Comentário por IA desligado: entre no Claude Code com a sua "
+                                     "assinatura (ou configure CLAUDE_CODE_OAUTH_TOKEN) ou configure ANTHROPIC_API_KEY.")
     resumo_json = json.dumps(resumo, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     if len(resumo_json) > MAX_RESUMO:
         raise ValueError("Resumo grande demais para comentar.")
@@ -171,17 +238,16 @@ def _chamar_api(resumo_json: str):
 
 def _pelo_claude_code(resumo_json: str) -> tuple[str, str]:
     """Roda `claude -p` (Claude Code) com a assinatura do usuário. Devolve (texto, rótulo do modelo)."""
-    casa = pasta_dados() / "claude-code"       # HOME própria: o servidor roda sem privilégios
-    trabalho = casa / "trabalho"                # pasta vazia: nada de arquivos do projeto no contexto
+    trabalho = pasta_dados() / "claude-code" / "trabalho"  # pasta vazia: nada de arquivos do projeto no contexto
     trabalho.mkdir(parents=True, exist_ok=True)
-    ambiente = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
-    ambiente.update(HOME=str(casa), DISABLE_AUTOUPDATER="1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1")
-    comando = [shutil.which("claude") or "claude", "-p", "--model", MODELO_CLAUDE_CODE, "--system-prompt", SISTEMA,
-               "--tools", "", "--strict-mcp-config", "--output-format", "json"]
+    comando = [_programa() or "claude", "-p", "--model", MODELO_CLAUDE_CODE, "--system-prompt", SISTEMA,
+               "--tools", "", "--strict-mcp-config",
+               # no computador da pessoa: não carrega os plugins e instruções dela nem entra no histórico
+               "--safe-mode", "--no-session-persistence", "--output-format", "json"]
     entrada = f"<resumo>\n{resumo_json}\n</resumo>\n\nComente este resultado."
     try:
         r = subprocess.run(comando, input=entrada, capture_output=True, text=True, timeout=TEMPO_CLAUDE_CODE,
-                           env=ambiente, cwd=trabalho, encoding="utf-8",
+                           env=_ambiente(), cwd=trabalho, encoding="utf-8",
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except subprocess.TimeoutExpired as exc:
         raise ErroAPI(504, "O Claude Code não respondeu a tempo; tente de novo.") from exc
@@ -194,7 +260,9 @@ def _pelo_claude_code(resumo_json: str) -> tuple[str, str]:
         detalhe = (texto or r.stderr or "sem resposta").strip()[:300]
         baixo = detalhe.lower()
         if any(p in baixo for p in ("401", "authentication", "invalid api key", "oauth", "log in", "login")):
-            raise ErroAPI(502, "O token CLAUDE_CODE_OAUTH_TOKEN foi recusado; gere outro com `claude setup-token`.")
+            esquecer_login()
+            raise ErroAPI(502, "O token CLAUDE_CODE_OAUTH_TOKEN foi recusado; gere outro com `claude setup-token`."
+                          if _token() else "O login do Claude Code venceu ou foi recusado; entre de novo.")
         if any(p in baixo for p in ("limit", "rate", "429", "quota")):
             raise ErroAPI(429, "Limite de uso da assinatura do Claude atingido; tente mais tarde.")
         raise ErroAPI(502, f"O Claude Code falhou: {detalhe}")

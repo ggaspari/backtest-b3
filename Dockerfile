@@ -4,7 +4,7 @@ FROM node:22-slim AS node
 FROM python:3.12-slim
 
 # Node + Claude Code: o comentário por IA pode rodar `claude -p` com a assinatura do
-# usuário (CLAUDE_CODE_OAUTH_TOKEN), como o Quad Board. Sem o token, nada disso é usado.
+# usuário (login com `entrar-claude` ou CLAUDE_CODE_OAUTH_TOKEN). Sem isso, nada disso é usado.
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
@@ -21,6 +21,7 @@ COPY requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt
 
 COPY app/ /app/
+COPY --chmod=755 docker/entrar-claude /usr/local/bin/entrar-claude
 
 # o container inicia como root só para ajustar o dono de /data (pasta montada pelo
 # CasaOS costuma nascer como root); o servidor troca para PUID:PGID antes de subir
